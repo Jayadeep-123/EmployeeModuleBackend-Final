@@ -1,6 +1,8 @@
 package com.employee.dto;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 /**
  * DTO for Category Info Tab (Step 7)
@@ -8,7 +10,8 @@ import lombok.Data;
  * Entities: EmployeeType, Subject, Department, Designation
  */
 @Data
-
+@AllArgsConstructor
+@NoArgsConstructor
 public class CategoryInfoDTO {
 	
 	// These map to existing Employee entity foreign keys
@@ -17,9 +20,15 @@ public class CategoryInfoDTO {
 	private Integer subjectId; // From "Select Subject" - maps to Subject entity
 	private Integer departmentId; // From "Select Department" - maps to Department (already in Employee)
 	private Integer designationId; // From "Select Designation" - maps to Designation (already in Employee)
+	private Integer orientationId; // From "Select Orientation" - maps to Orientation (stored in EmpSubject.orientation_id)
 	private String empTypeName;
     private String subjectName;
     private String departmentName;
+    private String designationName;
 	private Integer agreedPeriodsPerWeek; // From "Enter Agreed Periods per week" - may need to add to Employee entity if not exists
+	
+	// Audit fields - passed from frontend
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
 }
 

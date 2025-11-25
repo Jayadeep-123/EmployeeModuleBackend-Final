@@ -1,5 +1,6 @@
 package com.employee.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,5 +21,14 @@ public interface EmpDocTypeRepository extends JpaRepository<EmpDocType, Integer>
 		// Find by document name and is_active = 1
 		@Query("SELECT edt FROM EmpDocType edt WHERE edt.doc_name = :docName AND edt.is_active = :isActive")
 		Optional<EmpDocType> findByDocNameAndIsActive(@Param("docName") String docName, @Param("isActive") Integer isActive);
+		
+		@Query("SELECT edt FROM EmpDocType edt WHERE edt.doc_type = :docType AND edt.is_active = 1")
+	    List<EmpDocType> findByDocTypeAndIsActive(@Param("docType") String docType);
+
+		
+		@Query("SELECT edt FROM EmpDocType edt WHERE edt.doc_type = :docType")
+		List<EmpDocType> findByDocType(@Param("docType") String docType);
+	
+
 }
 

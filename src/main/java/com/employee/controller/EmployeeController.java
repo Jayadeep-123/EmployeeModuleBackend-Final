@@ -12,7 +12,7 @@ import com.employee.dto.EmployeeOnboardingDTO;
 import com.employee.service.EmployeeService;
 
 @RestController
-@RequestMapping("/OnboardingForTeach")
+@RequestMapping("/api/employee")
 public class EmployeeController {
 
 	@Autowired
@@ -34,7 +34,7 @@ public class EmployeeController {
 	 * @param onboardingDTO Complete employee onboarding data from all tabs
 	 * @return ResponseEntity with the same DTO structure that was posted (what you post is what you get back)
 	 */
-	@PostMapping("/onboardForTeach")
+	@PostMapping("/onboard")
 	public ResponseEntity<EmployeeOnboardingDTO> onboardEmployee(@RequestBody EmployeeOnboardingDTO onboardingDTO) {
 		// Remove try-catch - let GlobalExceptionHandler handle exceptions and log them
 		EmployeeOnboardingDTO response = employeeService.onboardEmployee(onboardingDTO);

@@ -127,6 +127,10 @@ public class Employee {
 	@JoinColumn(name = "cmps_id", nullable = true)
 	private Campus campus_id; // Optional - can be null (maps to cmps_id in database)
 
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "pre_chaitanya_id", nullable = true)
+	private Employee pre_chaitanya_id; // Optional - previous Chaitanya employee ID (must be inactive employee with is_active = 0)
+
 	// Audit fields - required NOT NULL columns
 	@Column(name = "created_by", nullable = false)
 	private Integer created_by = 1; // Default to 1 if not provided
@@ -160,11 +164,9 @@ public class Employee {
 	@Column(name = "org_id")
 	private Integer org_id;
 
-
-
-
-	
-
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "building_id", nullable = true)
+	private Building building_id; // Optional - can be null
 
 	
 }

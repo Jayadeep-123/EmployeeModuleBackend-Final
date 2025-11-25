@@ -1,5 +1,6 @@
 package com.employee.service;
 
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Optional;
 
@@ -11,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.employee.dto.BasicInfoDTO;
 import com.employee.dto.EmployeeOnboardingDTO;
+import com.employee.dto.QualificationDTO;
 import com.employee.dto.RemainingTabsDTO;
 import com.employee.dto.RemainingTabsResponseDTO;
 import com.employee.dto.TempPayrollIdResponseDTO;
@@ -20,6 +22,7 @@ import com.employee.entity.EmpDetails;
 import com.employee.entity.EmpDocuments;
 import com.employee.entity.EmpExperienceDetails;
 import com.employee.entity.EmpFamilyDetails;
+import com.employee.entity.EmpPfDetails;
 import com.employee.entity.EmpQualification;
 import com.employee.entity.Employee;
 import com.employee.entity.EmployeeCheckListStatus;
@@ -29,13 +32,19 @@ import com.employee.repository.CampusRepository;
 import com.employee.repository.EmpaddressInfoRepository;
 import com.employee.repository.EmpDetailsRepository;
 import com.employee.repository.EmpDocumentsRepository;
+import com.employee.repository.EmpPfDetailsRepository;
 import com.employee.repository.EmpExperienceDetailsRepository;
 import com.employee.repository.EmpFamilyDetailsRepository;
 import com.employee.repository.EmpQualificationRepository;
 import com.employee.repository.EmployeeCheckListStatusRepository;
 import com.employee.repository.EmployeeRepository;
+import com.employee.repository.QualificationRepository;
 import com.employee.repository.SkillTestDetailsRepository;
 import com.employee.repository.BankDetailsRepository;
+import com.employee.repository.EmpSubjectRepository;
+import com.employee.repository.SubjectRepository;
+import com.employee.entity.EmpSubject;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -48,6 +57,9 @@ public class EmployeeOnboardingService {
 
 	@Autowired
 	private EmpDetailsRepository empDetailsRepository;
+
+	@Autowired
+	private EmpPfDetailsRepository empPfDetailsRepository;
 
 	@Autowired
 	private EmpaddressInfoRepository empaddressInfoRepository;
@@ -84,6 +96,15 @@ public class EmployeeOnboardingService {
 
 	@Autowired
 	private EmployeeEntityPreparationService entityPreparationService;
+
+	@Autowired
+	private QualificationRepository qualificationRepository;
+
+	@Autowired
+	private EmpSubjectRepository empSubjectRepository;
+
+	@Autowired
+	private SubjectRepository subjectRepository;
 
 	/**
 	 * Generate or validate temp_payroll_id for NEW Employee
@@ -221,12 +242,19 @@ public class EmployeeOnboardingService {
 					// Update existing employee with new data from BasicInfoDTO
 					entityPreparationService.updateEmployeeEntity(employee, basicInfo);
 
-					// Override updated_by with HR Employee ID
-					employee.setUpdated_by(hrEmployeeId);
+					// Override updated_by with HR Employee ID ONLY if status is "Confirm"
+					if (employee.getEmp_check_list_status_id() != null) {
+						String currentStatus = employee.getEmp_check_list_status_id().getCheck_app_status_name();
+						if ("Confirm".equals(currentStatus)) {
+							employee.setUpdated_by(hrEmployeeId);
+							employee.setUpdated_date(new Timestamp(System.currentTimeMillis()));
+						}
+					}
 				} else {
 					// INSERT MODE: Create new employee
 					employee = entityPreparationService.prepareEmployeeEntity(basicInfo);
-					employee.setCreated_by(hrEmployeeId);
+					// Set created_by only if provided from frontend, otherwise leave as null (entity default will handle)
+					// Note: prepareEmployeeEntity already handles createdBy from basicInfo, so we don't need to set it again here
 					// Set app status to "Incompleted" when generating temp ID
 					EmployeeCheckListStatus incompletedStatus = employeeCheckListStatusRepository
 							.findByCheck_app_status_name("Incompleted")
@@ -366,7 +394,8 @@ public class EmployeeOnboardingService {
 
 			// INSERT MODE: Create new employee
 			employee = entityPreparationService.prepareEmployeeEntity(basicInfo);
-			employee.setCreated_by(hrEmployeeId);
+			// Set created_by only if provided from frontend, otherwise leave as null (entity default will handle)
+			// Note: prepareEmployeeEntity already handles createdBy from basicInfo, so we don't need to set it again here
 			// Set app status to "Incompleted" when generating temp ID
 			EmployeeCheckListStatus incompletedStatus = employeeCheckListStatusRepository
 					.findByCheck_app_status_name("Incompleted")
@@ -380,6 +409,14 @@ public class EmployeeOnboardingService {
 		employee.setTempPayrollId(finalTempPayrollId);
 
 		// Step 11: Save Employee (INSERT or UPDATE)
+		// Set updated_by and updated_date for UPDATE mode ONLY if status is "Confirm"
+		if (isUpdate && employee.getEmp_check_list_status_id() != null) {
+			String currentStatus = employee.getEmp_check_list_status_id().getCheck_app_status_name();
+			if ("Confirm".equals(currentStatus)) {
+				employee.setUpdated_by(hrEmployeeId);
+				employee.setUpdated_date(new Timestamp(System.currentTimeMillis()));
+			}
+		}
 		employee = employeeRepository.save(employee);
 
 		// Get the employee ID (auto-generated for new, existing for update)
@@ -387,7 +424,9 @@ public class EmployeeOnboardingService {
 
 		// Step 12: Prepare and save EmpDetails with email validation
 		// Note: AddressInfoDTO is null here since we only have BasicInfoDTO
-		EmpDetails empDetails = entityPreparationService.prepareEmpDetailsEntity(basicInfo, null, employee);
+		// Get createdBy from basicInfo (can be null if not provided)
+		Integer createdBy = basicInfo.getCreatedBy();
+		EmpDetails empDetails = entityPreparationService.prepareEmpDetailsEntity(basicInfo, null, employee, createdBy);
 
 		if (isUpdate) {
 			// UPDATE MODE: Check if email already exists
@@ -398,6 +437,9 @@ public class EmployeeOnboardingService {
 				// Update existing record - copy all fields from new to existing
 				EmpDetails existing = existingDetails.get();
 				entityPreparationService.updateEmpDetailsFields(existing, empDetails);
+				// Set updated_by and updated_date (hrEmployeeId is the updater)
+				existing.setUpdated_by(hrEmployeeId);
+				existing.setUpdated_date(new Timestamp(System.currentTimeMillis()));
 				empDetailsRepository.save(existing);
 				logger.info("Updated existing EmpDetails for employee (emp_id: {})", employeeId);
 			} else {
@@ -413,6 +455,9 @@ public class EmployeeOnboardingService {
 						entityPreparationService.updateEmpDetailsFieldsExceptEmail(existing, empDetails);
 						// Update employee_id to point to current employee
 						existing.setEmployee_id(employee);
+						// Set updated_by and updated_date (hrEmployeeId is the updater)
+						existing.setUpdated_by(hrEmployeeId);
+						existing.setUpdated_date(new Timestamp(System.currentTimeMillis()));
 						empDetailsRepository.save(existing);
 						logger.info("Updated existing EmpDetails found by email for employee (emp_id: {}), email: {}",
 								employeeId, empDetails.getPersonal_email());
@@ -440,6 +485,9 @@ public class EmployeeOnboardingService {
 					entityPreparationService.updateEmpDetailsFieldsExceptEmail(existing, empDetails);
 					// Update employee_id to point to current employee
 					existing.setEmployee_id(employee);
+					// Set updated_by and updated_date (hrEmployeeId is the updater)
+					existing.setUpdated_by(hrEmployeeId);
+					existing.setUpdated_date(new Timestamp(System.currentTimeMillis()));
 					empDetailsRepository.save(existing);
 					logger.info("Updated existing EmpDetails found by email during INSERT for employee (emp_id: {}), email: {}",
 							employeeId, empDetails.getPersonal_email());
@@ -452,6 +500,40 @@ public class EmployeeOnboardingService {
 				// No email provided - create new record
 				empDetailsRepository.save(empDetails);
 				logger.info("Created new EmpDetails for employee (emp_id: {})", employeeId);
+			}
+		}
+
+		// Step 13: Prepare and save EmpPfDetails (pre_uan and pre_esi)
+		// Only previous UAN and previous ESI numbers are stored at HR level (not current PF/ESI/UAN)
+		EmpPfDetails empPfDetails = entityPreparationService.prepareEmpPfDetailsEntity(basicInfo, employee, createdBy);
+
+		if (empPfDetails != null) {
+			empPfDetails.setEmployee_id(employee);
+
+			// Update existing or create new
+			if (isUpdate) {
+				Optional<EmpPfDetails> existingPfDetails = empPfDetailsRepository.findByEmployeeId(employeeId);
+
+				if (existingPfDetails.isPresent()) {
+					// Update existing record
+					EmpPfDetails existing = existingPfDetails.get();
+					existing.setPre_uan_no(empPfDetails.getPre_uan_no());
+					existing.setPre_esi_no(empPfDetails.getPre_esi_no());
+					existing.setIs_active(empPfDetails.getIs_active());
+					// Set updated_by and updated_date (hrEmployeeId is the updater)
+					existing.setUpdated_by(hrEmployeeId);
+					existing.setUpdated_date(new Timestamp(System.currentTimeMillis()));
+					empPfDetailsRepository.save(existing);
+					logger.info("Updated existing EmpPfDetails for employee (emp_id: {})", employeeId);
+				} else {
+					// Create new record
+					empPfDetailsRepository.save(empPfDetails);
+					logger.info("Created new EmpPfDetails for employee (emp_id: {})", employeeId);
+				}
+			} else {
+				// INSERT MODE: Create new
+				empPfDetailsRepository.save(empPfDetails);
+				logger.info("Created new EmpPfDetails for employee (emp_id: {})", employeeId);
 			}
 		}
 
@@ -517,10 +599,13 @@ public class EmployeeOnboardingService {
 				partialOnboardingDTO.setCategoryInfo(remainingTabs.getCategoryInfo());
 				partialOnboardingDTO.setBankInfo(remainingTabs.getBankInfo());
 				partialOnboardingDTO.setAgreementInfo(remainingTabs.getAgreementInfo());
-				// Perform pre-flight checks on remaining tabs data
+				// Note: basicInfo is intentionally null - validateOnboardingData now supports null basicInfo
+				// Validate all remaining tabs data (foreign keys, required fields, etc.)
+				employeeValidationService.validateOnboardingData(partialOnboardingDTO);
+				// Perform pre-flight checks on remaining tabs data (format, length validation)
 				employeeValidationService.performPreFlightChecks(partialOnboardingDTO);
 			} catch (Exception e) {
-				logger.error("❌ ERROR: Remaining tabs validation failed in saveRemainingTabs. Error: {}",
+				logger.error("❌ ERROR: Remaining tabs validation failed in saveRemainingTabs. NO database changes made. Error: {}",
 						e.getMessage(), e);
 				throw e;
 			}
@@ -534,17 +619,11 @@ public class EmployeeOnboardingService {
 		int empId = employee.getEmp_id();
 		logger.info("Found employee with emp_id: {} and tempPayrollId: {}", empId, tempPayrollId);
 
-		// Step 1.5: Set app status to "Pending at DO" (only set here, not in generate temp ID method)
-		// This is the ONLY place where app status should be set during onboarding
-		EmployeeCheckListStatus pendingAtDOStatus = employeeCheckListStatusRepository
-				.findByCheck_app_status_name("Pending at DO")
-				.orElseThrow(() -> new ResourceNotFoundException(
-						"EmployeeCheckListStatus with name 'Pending at DO' not found"));
+		// Get updatedBy for all updates (use same value throughout)
+		Integer updatedByForAll = remainingTabs.getUpdatedBy() != null ? remainingTabs.getUpdatedBy() : 1;
 		
-		employee.setEmp_check_list_status_id(pendingAtDOStatus);
-		employeeRepository.save(employee); // Save the status update
-		logger.info("Set app status to 'Pending at DO' (ID: {}) for employee (emp_id: {}) in remaining tabs method", 
-				pendingAtDOStatus.getEmp_app_status_id(), empId);
+		// Note: Employee status update will be saved AFTER all remaining tabs data is saved
+		// This ensures validation happens before ANY database writes
 
 		// Counters for response
 		int addressCount = 0;
@@ -553,13 +632,16 @@ public class EmployeeOnboardingService {
 		int qualificationCount = 0;
 		int documentCount = 0;
 		int bankCount = 0;
+		
+		// Get createdBy for all new records (can be null if not provided)
+		Integer createdByForAll = remainingTabs.getCreatedBy();
 
 		// Step 2: Save Address Info (CHILD - 2 records)
 		if (remainingTabs.getAddressInfo() != null) {
 			List<EmpaddressInfo> addressEntities = entityPreparationService.prepareAddressEntities(
-					remainingTabs.getAddressInfo(), employee);
+					remainingTabs.getAddressInfo(), employee, createdByForAll);
 
-			entityPreparationService.updateOrCreateAddressEntities(addressEntities, employee, remainingTabs.getAddressInfo());
+			entityPreparationService.updateOrCreateAddressEntities(addressEntities, employee, remainingTabs.getAddressInfo(), updatedByForAll);
 			addressCount = addressEntities.size();
 			logger.info("✅ Saved {} address records for emp_id: {}", addressCount, empId);
 		}
@@ -567,9 +649,9 @@ public class EmployeeOnboardingService {
 		// Step 3: Save Family Info (CHILD - N records)
 		if (remainingTabs.getFamilyInfo() != null) {
 			List<EmpFamilyDetails> familyEntities = entityPreparationService.prepareFamilyEntities(
-					remainingTabs.getFamilyInfo(), employee);
+					remainingTabs.getFamilyInfo(), employee, createdByForAll);
 
-			entityPreparationService.updateOrCreateFamilyEntities(familyEntities, employee);
+			entityPreparationService.updateOrCreateFamilyEntities(familyEntities, employee, updatedByForAll);
 			familyCount = familyEntities.size();
 			logger.info("✅ Saved {} family member records for emp_id: {}", familyCount, empId);
 		}
@@ -577,9 +659,9 @@ public class EmployeeOnboardingService {
 		// Step 4: Save Previous Employer Info (CHILD - N records)
 		if (remainingTabs.getPreviousEmployerInfo() != null) {
 			List<EmpExperienceDetails> experienceEntities = entityPreparationService.prepareExperienceEntities(
-					remainingTabs.getPreviousEmployerInfo(), employee);
+					remainingTabs.getPreviousEmployerInfo(), employee, createdByForAll);
 
-			entityPreparationService.updateOrCreateExperienceEntities(experienceEntities, employee);
+			entityPreparationService.updateOrCreateExperienceEntities(experienceEntities, employee, updatedByForAll);
 			experienceCount = experienceEntities.size();
 			logger.info("✅ Saved {} experience records for emp_id: {}", experienceCount, empId);
 		}
@@ -587,36 +669,77 @@ public class EmployeeOnboardingService {
 		// Step 5: Save Qualification (CHILD - N records)
 		if (remainingTabs.getQualification() != null) {
 			List<EmpQualification> qualificationEntities = entityPreparationService.prepareQualificationEntities(
-					remainingTabs.getQualification(), employee);
+					remainingTabs.getQualification(), employee, createdByForAll);
 
-			entityPreparationService.updateOrCreateQualificationEntities(qualificationEntities, employee);
+			entityPreparationService.updateOrCreateQualificationEntities(qualificationEntities, employee, updatedByForAll);
 			qualificationCount = qualificationEntities.size();
 			logger.info("✅ Saved {} qualification records for emp_id: {}", qualificationCount, empId);
+
+			// Update Employee.qualification_id with highest qualification
+			// Note: Validation for isHighest already done in validateOnboardingData()
+			QualificationDTO qualification = remainingTabs.getQualification();
+			if (qualification.getQualifications() != null) {
+				Integer highestQualificationId = null;
+				for (QualificationDTO.QualificationDetailsDTO qualDTO : qualification.getQualifications()) {
+					if (Boolean.TRUE.equals(qualDTO.getIsHighest())) {
+						highestQualificationId = qualDTO.getQualificationId();
+						break;
+					}
+				}
+				if (highestQualificationId != null) {
+					final Integer finalHighestQualificationId = highestQualificationId; // Make effectively final
+					employee.setQualification_id(qualificationRepository.findById(finalHighestQualificationId)
+							.orElseThrow(() -> new ResourceNotFoundException("Qualification not found with ID: " + finalHighestQualificationId)));
+					// Update timestamp ONLY if status is "Confirm"
+					if (employee.getEmp_check_list_status_id() != null) {
+						String currentStatus = employee.getEmp_check_list_status_id().getCheck_app_status_name();
+						if ("Confirm".equals(currentStatus)) {
+							employee.setUpdated_by(updatedByForAll);
+							employee.setUpdated_date(new Timestamp(System.currentTimeMillis()));
+						}
+					}
+					employeeRepository.save(employee);
+					logger.info("✅ Updated Employee.qualification_id to {} (highest qualification) for emp_id: {}", 
+							finalHighestQualificationId, empId);
+				}
+			}
 		}
 
 		// Step 6: Save Documents (CHILD - N records)
 		if (remainingTabs.getDocuments() != null) {
 			List<EmpDocuments> documentEntities = entityPreparationService.prepareDocumentEntities(
-					remainingTabs.getDocuments(), employee);
+					remainingTabs.getDocuments(), employee, createdByForAll);
 
-			entityPreparationService.updateOrCreateDocumentEntities(documentEntities, employee);
+			entityPreparationService.updateOrCreateDocumentEntities(documentEntities, employee, updatedByForAll);
 			documentCount = documentEntities.size();
 			logger.info("✅ Saved {} document records for emp_id: {}", documentCount, empId);
 		}
 
-		// Step 7: Update Category Info (Updates Employee table)
+		// Step 7: Update Category Info (Updates Employee table + EmpSubject)
 		if (remainingTabs.getCategoryInfo() != null) {
 			entityPreparationService.prepareCategoryInfoUpdates(remainingTabs.getCategoryInfo(), employee);
+			// Update timestamp ONLY if status is "Confirm"
+			if (employee.getEmp_check_list_status_id() != null) {
+				String currentStatus = employee.getEmp_check_list_status_id().getCheck_app_status_name();
+				if ("Confirm".equals(currentStatus)) {
+					employee.setUpdated_by(updatedByForAll);
+					employee.setUpdated_date(new Timestamp(System.currentTimeMillis()));
+				}
+			}
 			employeeRepository.save(employee); // Update Employee table
+			
+			// Save or update EmpSubject if subjectId and agreedPeriodsPerWeek are provided
+			saveOrUpdateEmpSubject(employee, remainingTabs.getCategoryInfo(), createdByForAll, updatedByForAll);
+			
 			logger.info("✅ Updated category info for emp_id: {}", empId);
 		}
 
 		// Step 8: Save Bank Info (CHILD - 1-2 records)
 		if (remainingTabs.getBankInfo() != null) {
 			List<BankDetails> bankEntities = entityPreparationService.prepareBankEntities(
-					remainingTabs.getBankInfo(), employee);
+					remainingTabs.getBankInfo(), employee, createdByForAll);
 
-			entityPreparationService.updateOrCreateBankEntities(bankEntities, employee);
+			entityPreparationService.updateOrCreateBankEntities(bankEntities, employee, updatedByForAll);
 			bankCount = bankEntities.size();
 			logger.info("✅ Saved {} bank account records for emp_id: {}", bankCount, empId);
 		}
@@ -624,11 +747,34 @@ public class EmployeeOnboardingService {
 		// Step 9: Save Agreement Info (Updates Employee + Cheque Details)
 		if (remainingTabs.getAgreementInfo() != null) {
 			entityPreparationService.saveAgreementInfo(remainingTabs.getAgreementInfo(), employee);
+			// Update timestamp ONLY if status is "Confirm"
+			if (employee.getEmp_check_list_status_id() != null) {
+				String currentStatus = employee.getEmp_check_list_status_id().getCheck_app_status_name();
+				if ("Confirm".equals(currentStatus)) {
+					employee.setUpdated_by(updatedByForAll);
+					employee.setUpdated_date(new Timestamp(System.currentTimeMillis()));
+				}
+			}
 			employeeRepository.save(employee); // Save agreement fields in Employee
 			logger.info("✅ Saved agreement info for emp_id: {}", empId);
 		}
 
-		// Step 10: Return Response
+		// Step 10: Set app status to "Pending at DO" AFTER all remaining tabs are saved
+		// This ensures validation happens before ANY database writes
+		// This is the ONLY place where app status should be set during onboarding
+		EmployeeCheckListStatus pendingAtDOStatus = employeeCheckListStatusRepository
+				.findByCheck_app_status_name("Pending at DO")
+				.orElseThrow(() -> new ResourceNotFoundException(
+						"EmployeeCheckListStatus with name 'Pending at DO' not found"));
+		
+		employee.setEmp_check_list_status_id(pendingAtDOStatus);
+		// Note: updated_by will NOT be set here since status is "Pending at DO"
+		// updated_by will only be set when status changes to "Confirm"
+		employeeRepository.save(employee); // Save the status update
+		logger.info("Set app status to 'Pending at DO' (ID: {}) for employee (emp_id: {}) after all remaining tabs saved", 
+				pendingAtDOStatus.getEmp_app_status_id(), empId);
+
+		// Step 11: Return Response
 		RemainingTabsResponseDTO response = new RemainingTabsResponseDTO();
 		response.setMessage("All remaining tabs saved successfully");
 		response.setEmployeeId(empId);
@@ -644,5 +790,77 @@ public class EmployeeOnboardingService {
 		logger.info("✅ Successfully saved all remaining tabs for emp_id: {} with tempPayrollId: {}", empId, tempPayrollId);
 		return response;
 	}
-}
 
+	/**
+	 * Helper: Save or update EmpSubject entity
+	 */
+	private void saveOrUpdateEmpSubject(Employee employee, com.employee.dto.CategoryInfoDTO categoryInfo, Integer createdBy, Integer updatedBy) {
+		// Only save EmpSubject if subjectId and agreedPeriodsPerWeek are provided
+		if (categoryInfo.getSubjectId() == null || categoryInfo.getSubjectId() <= 0) {
+			return; // Subject is optional
+		}
+
+		if (categoryInfo.getAgreedPeriodsPerWeek() == null) {
+			throw new ResourceNotFoundException("Agreed Periods Per Week is required (NOT NULL column) when subjectId is provided");
+		}
+
+		int empId = employee.getEmp_id();
+
+		// Find existing active EmpSubject records
+		List<EmpSubject> existingEmpSubjects = empSubjectRepository.findAll().stream()
+				.filter(es -> es.getEmp_id() != null && es.getEmp_id().getEmp_id() == empId && es.getIs_active() == 1)
+				.collect(Collectors.toList());
+
+		if (!existingEmpSubjects.isEmpty()) {
+			// Update first existing record
+			EmpSubject existing = existingEmpSubjects.get(0);
+			existing.setSubject_id(subjectRepository.findById(categoryInfo.getSubjectId())
+					.orElseThrow(() -> new ResourceNotFoundException("Subject not found with ID: " + categoryInfo.getSubjectId())));
+			existing.setAgree_no_period(categoryInfo.getAgreedPeriodsPerWeek());
+			existing.setOrientation_id(categoryInfo.getOrientationId()); // orientation_id is nullable, can be null
+			existing.setIs_active(1);
+			
+			// Set updated_by and updated_date on update
+			if (updatedBy != null && updatedBy > 0) {
+				existing.setUpdated_by(updatedBy);
+				existing.setUpdated_date(new Timestamp(System.currentTimeMillis()));
+			}
+			
+			empSubjectRepository.save(existing);
+			logger.info("Updated existing EmpSubject for employee (emp_id: {})", employee.getEmp_id());
+
+			// Mark other existing records as inactive if there are multiple
+			if (existingEmpSubjects.size() > 1) {
+				for (int i = 1; i < existingEmpSubjects.size(); i++) {
+					existingEmpSubjects.get(i).setIs_active(0);
+					if (updatedBy != null && updatedBy > 0) {
+						existingEmpSubjects.get(i).setUpdated_by(updatedBy);
+						existingEmpSubjects.get(i).setUpdated_date(new Timestamp(System.currentTimeMillis()));
+					}
+					empSubjectRepository.save(existingEmpSubjects.get(i));
+				}
+				logger.info("Marked {} additional EmpSubject records as inactive for employee (emp_id: {})",
+						existingEmpSubjects.size() - 1, employee.getEmp_id());
+			}
+		} else {
+			// Create new record
+			EmpSubject empSubject = new EmpSubject();
+			empSubject.setEmp_id(employee);
+			empSubject.setSubject_id(subjectRepository.findById(categoryInfo.getSubjectId())
+					.orElseThrow(() -> new ResourceNotFoundException("Subject not found with ID: " + categoryInfo.getSubjectId())));
+			empSubject.setAgree_no_period(categoryInfo.getAgreedPeriodsPerWeek());
+			empSubject.setOrientation_id(categoryInfo.getOrientationId()); // orientation_id is nullable, can be null
+			empSubject.setIs_active(1);
+
+			// Set created_by only if provided from frontend, otherwise don't set it (entity default will be used)
+			if (createdBy != null && createdBy > 0) {
+				empSubject.setCreated_by(createdBy);
+				empSubject.setCreated_date(new Timestamp(System.currentTimeMillis()));
+			}
+			// If createdBy is null, don't set created_by - entity default value will be used
+
+			empSubjectRepository.save(empSubject);
+			logger.info("Created new EmpSubject for employee (emp_id: {})", employee.getEmp_id());
+		}
+	}
+}

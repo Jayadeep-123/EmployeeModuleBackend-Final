@@ -38,6 +38,10 @@ public class AgreementInfoDTO {
 	// Can have multiple cheques (1st Cheque, 2nd Cheque, etc.)
 	private List<ChequeDetailDTO> chequeDetails;
 	
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
+	
+	
 	@Data
 	@NoArgsConstructor
 	@AllArgsConstructor

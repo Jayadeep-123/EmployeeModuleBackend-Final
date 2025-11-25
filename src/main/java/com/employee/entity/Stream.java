@@ -31,8 +31,8 @@ public class Stream {
 	    @Column(name = "test_stream")
 	    private Integer testStream;
 
-	    @Column(name = "course_track_id")
-	    private Integer courseTrackId;
+//	    @Column(name = "course_track_id")
+//	    private Integer courseTrackId;
 
 	    @Column(name = "onsite_reg")
 	    private Integer onsiteReg;

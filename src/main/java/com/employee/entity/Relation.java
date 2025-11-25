@@ -14,15 +14,15 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name="sce_stud_relation" , schema = "sce_student")
+@Table(name="sce_relation" , schema = "sce_student")
 public class Relation {
 	
 	@Id
   
-    @Column(name = "student_relation_id") // --- Map to DB column ---
+    @Column(name = "relation_id") // --- Map to DB column ---
     private int studentRelationId;
     
-    @Column(name = "student_relation_type") // --- Map to DB column ---
+    @Column(name = "relation_type") // --- Map to DB column ---
     private String studentRelationType;
     
     // --- FIX: RENAME THIS FIELD to match the repository method ---

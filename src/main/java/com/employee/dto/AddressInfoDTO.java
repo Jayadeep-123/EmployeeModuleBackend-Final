@@ -45,6 +45,10 @@ public class AddressInfoDTO {
 	 */
 	private AddressDTO permanentAddress;
 	
+	// Audit fields - passed from frontend
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
+	
 	// Single reusable DTO for both addresses (since they have same fields)
 	@Data
 	@NoArgsConstructor

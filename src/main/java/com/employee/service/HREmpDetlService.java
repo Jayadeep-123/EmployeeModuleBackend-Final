@@ -3,11 +3,16 @@ package com.employee.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -16,6 +21,7 @@ import com.employee.dto.AddressResponseDTO;
 import com.employee.dto.BankInfoGetDTO;
 import com.employee.dto.CampusPrincipalDTO;
 import com.employee.dto.ChequeDetailsDto;
+import com.employee.dto.EducationalDocumentStatusDTO;
 import com.employee.dto.EmpExperienceDetailsDTO;
 import com.employee.dto.EmpFamilyDetailsDTO;
 //import com.employee.dto.EmpQualificationDetailsDTO;
@@ -27,11 +33,12 @@ import com.employee.dto.EmployeeCurrentInfoDTO.SubjectInfo;
 import com.employee.dto.EmployeeRelationDTO;
 import com.employee.dto.FamilyMemberInOrgDTO;
 import com.employee.dto.QualificationDetailsDto;
-import com.employee.dto.SimilarInstituteEmployeeDTO;
 import com.employee.entity.BankDetails;
 import com.employee.entity.Campus;
 import com.employee.entity.CampusContact;
 import com.employee.entity.EmpChequeDetails;
+import com.employee.entity.EmpDocType;
+import com.employee.entity.EmpDocuments;
 import com.employee.entity.EmpExperienceDetails;
 import com.employee.entity.EmpFamilyDetails;
 import com.employee.entity.EmpQualification;
@@ -40,10 +47,13 @@ import com.employee.entity.EmpaddressInfo;
 import com.employee.entity.Employee;
 import com.employee.entity.EmployeeBasicInfoView;
 import com.employee.entity.Organization;
+import com.employee.exception.ResourceNotFoundException;
 import com.employee.repository.BankDetailsRepository;
 import com.employee.repository.CampusContactRepository;
 import com.employee.repository.EmpBasicInfoViewRepo;
 import com.employee.repository.EmpChequeDetailsRepository;
+import com.employee.repository.EmpDocTypeRepository;
+import com.employee.repository.EmpDocumentsRepository;
 import com.employee.repository.EmpExperienceDetailsRepository;
 import com.employee.repository.EmpFamilyDetailsRepository;
 import com.employee.repository.EmpQualificationRepository;
@@ -56,8 +66,12 @@ import jakarta.transaction.Transactional;
 
 @Service
 public class HREmpDetlService {
+	
+	
+	private static final Logger logger = LoggerFactory.getLogger(HREmpDetlService.class);
 	@Autowired
     private EmpFamilyDetailsRepository empFamilyDetailsRepository;
+	
 	
 	@Autowired EmpaddressInfoRepository empAddressInfoRepository;
 	@Autowired EmployeeRepository employeeRepository;
@@ -69,6 +83,11 @@ public class HREmpDetlService {
 	@Autowired EmpChequeDetailsRepository empChequeDetailsRepository;
 	@Autowired EmpQualificationRepository empQualificationRepository;
 	@Autowired OrganizationRepository organizationRepository;
+	@Autowired
+	private EmpDocumentsRepository empDocumentsRepository;
+	@Autowired
+	private EmpDocTypeRepository empDocTypeRepository;
+	
 
 	public List<EmpFamilyDetailsDTO> getFamilyMembersByPayrollId(String payrollId) {
 		// Caller code (Service/Controller)
@@ -588,6 +607,348 @@ public class HREmpDetlService {
 	            
 	            return dto;
 	        }).collect(Collectors.toList());
+	    }
+	    
+	    
+	    /**
+	     * Retrieves the comprehensive status (Required, Uploaded, Missing) of educational documents 
+	     * for an employee based on their specific qualifications.
+	     * * @param payrollId The employee's payroll ID.
+	     * @return DTO containing lists of required, uploaded, and missing educational documents.
+	     * @throws ResourceNotFoundException if the employee or their qualifications are not found.
+	     */
+	    public EducationalDocumentStatusDTO getEducationalDocumentsStatusByPayrollId(String payrollId) {
+	        logger.info("Getting educational documents status for payroll_id: {}", payrollId);
+	        
+	        Employee employee = employeeRepository.findByPayrollId(payrollId)
+	                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with payroll_id: " + payrollId));
+	        
+	        Integer empId = employee.getEmp_id();
+	        logger.info("Found employee - emp_id: {}, payroll_id: {}, temp_payroll_id: {}", 
+	                empId, employee.getPayRollId(), employee.getTempPayrollId()); 
+	        
+	        List<EmpQualification> employeeQualifications = empQualificationRepository.findByEmpIdAndIsActive(empId);
+	        
+	        if (employeeQualifications.isEmpty()) {
+	            throw new ResourceNotFoundException("Employee (emp_id: " + empId + ") does not have any qualifications in EmpQualification table");
+	        }
+	        
+	        Set<Integer> employeeQualificationIds = employeeQualifications.stream()
+	                .map(eq -> eq.getQualification_id().getQualification_id())
+	                .collect(Collectors.toSet());
+	        
+	        logger.info("Employee has qualifications with IDs: {}", employeeQualificationIds);
+	        
+	        Integer highestQualificationId = employee.getQualification_id() != null ? 
+	                employee.getQualification_id().getQualification_id() : 
+	                employeeQualificationIds.stream().mapToInt(Integer::intValue).max().orElse(0);
+	        
+	        String qualificationName = employee.getQualification_id() != null ? 
+	                employee.getQualification_id().getQualification_name() : "Multiple Qualifications";
+	        
+	        List<EmpDocType> educationalDocTypes = empDocTypeRepository.findByDocTypeAndIsActive("Educational Document");
+	        if (educationalDocTypes.isEmpty()) {
+	            logger.warn("No active Educational Document types found, trying all records");
+	            educationalDocTypes = empDocTypeRepository.findByDocType("Educational Document");
+	        }
+	        
+	        educationalDocTypes.sort((a, b) -> Integer.compare(a.getDoc_type_id(), b.getDoc_type_id()));
+	        
+	        List<EmpDocType> requiredDocTypes = new ArrayList<>();
+	        for (Integer qualId : employeeQualificationIds) {
+	            EmpDocType matchingDoc = educationalDocTypes.stream()
+	                    .filter(dt -> dt.getDoc_type_id() == qualId)
+	                    .findFirst()
+	                    .orElse(null);
+	            if (matchingDoc != null && !requiredDocTypes.contains(matchingDoc)) {
+	                requiredDocTypes.add(matchingDoc);
+	            }
+	        }
+	        
+	        requiredDocTypes.sort((a, b) -> Integer.compare(a.getDoc_type_id(), b.getDoc_type_id()));
+	        
+	        List<Integer> requiredDocTypeIds = requiredDocTypes.stream()
+	                .mapToInt(EmpDocType::getDoc_type_id)
+	                .boxed()
+	                .collect(Collectors.toList());
+	        
+	        List<EmpDocuments> uploadedDocs = empDocumentsRepository.findByEmpIdAndDocTypeIds(empId, requiredDocTypeIds);
+	        Set<Integer> uploadedDocTypeIds = uploadedDocs.stream()
+	                .map(doc -> doc.getEmp_doc_type_id().getDoc_type_id())
+	                .collect(Collectors.toSet());
+	        
+	        EducationalDocumentStatusDTO response = new EducationalDocumentStatusDTO();
+	        response.setEmpId(empId);
+	        response.setPayrollId(employee.getPayRollId());
+	        response.setTempPayrollId(employee.getTempPayrollId());
+	        response.setQualificationId(highestQualificationId);
+	        response.setQualificationName(qualificationName);
+	        
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> requiredDocumentsList = new ArrayList<>();
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> uploadedDocumentsList = new ArrayList<>();
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> missingDocumentsList = new ArrayList<>();
+	        
+	        for (EmpDocType docType : requiredDocTypes) {
+	            EducationalDocumentStatusDTO.DocumentStatusDTO docStatus = new EducationalDocumentStatusDTO.DocumentStatusDTO();
+	            docStatus.setDocTypeId(docType.getDoc_type_id());
+	            docStatus.setDocName(docType.getDoc_name());
+	            docStatus.setDocType(docType.getDoc_type());
+	            
+	            boolean isUploaded = uploadedDocTypeIds.contains(docType.getDoc_type_id());
+	            docStatus.setIsUploaded(isUploaded);
+	            
+	            if (isUploaded) {
+	                EmpDocuments uploadedDoc = uploadedDocs.stream()
+	                        .filter(doc -> doc.getEmp_doc_type_id().getDoc_type_id() == docType.getDoc_type_id())
+	                        .findFirst()
+	                        .orElse(null);
+	                if (uploadedDoc != null) {
+	                    docStatus.setDocPath(uploadedDoc.getDoc_path());
+	                }
+	                uploadedDocumentsList.add(docStatus);
+	            } else {
+	                missingDocumentsList.add(docStatus);
+	            }
+	            requiredDocumentsList.add(docStatus);
+	        }
+	        
+	        response.setRequiredDocuments(requiredDocumentsList);
+	        response.setUploadedDocuments(uploadedDocumentsList);
+	        response.setMissingDocuments(missingDocumentsList);
+	        
+	        return response;
+	    }
+
+	    /**
+	     * Retrieves only the list of educational documents that have already been uploaded by the employee.
+	     * * @param payrollId The employee's payroll ID.
+	     * @return List of uploaded educational documents.
+	     */
+	    public List<EducationalDocumentStatusDTO.DocumentStatusDTO> getUploadedEducationalDocuments(String payrollId) {
+	        logger.info("Getting uploaded educational documents for payroll_id: {}", payrollId);
+	        EducationalDocumentStatusDTO status = getEducationalDocumentsStatusByPayrollId(payrollId);
+	        return status.getUploadedDocuments();
+	    }
+
+	    /**
+	     * Retrieves only the list of educational documents that are missing and need to be uploaded.
+	     * * @param payrollId The employee's payroll ID.
+	     * @return List of missing educational documents.
+	     */
+	    public List<EducationalDocumentStatusDTO.DocumentStatusDTO> getMissingEducationalDocuments(String payrollId) {
+	        logger.info("Getting missing educational documents for payroll_id: {}", payrollId);
+	        EducationalDocumentStatusDTO status = getEducationalDocumentsStatusByPayrollId(payrollId);
+	        return status.getMissingDocuments();
+	    }
+
+	    /**
+	     * Retrieves the comprehensive status (Required, Uploaded, Missing) of ID Proof documents.
+	     * * @param payrollId The employee's payroll ID.
+	     * @return DTO containing lists of required, uploaded, and missing ID proof documents.
+	     * @throws ResourceNotFoundException if the employee is not found.
+	     */
+	    public EducationalDocumentStatusDTO getIdProofDocumentsStatusByPayrollId(String payrollId) {
+	        logger.info("Getting ID Proof documents status for payroll_id: {}", payrollId);
+	        
+	        Employee employee = employeeRepository.findByPayrollId(payrollId)
+	                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with payroll_id: " + payrollId));
+	        
+	        Integer empId = employee.getEmp_id();
+	        logger.info("Found employee - emp_id: {}, payroll_id: {}", empId, employee.getPayRollId());
+	        
+	        List<EmpDocType> idProofDocTypes = empDocTypeRepository.findByDocTypeAndIsActive("ID Proof");
+	        if (idProofDocTypes.isEmpty()) {
+	            logger.warn("No active ID Proof Document types found, trying all records");
+	            idProofDocTypes = empDocTypeRepository.findByDocType("ID Proof");
+	        }
+	        
+	        idProofDocTypes.sort((a, b) -> Integer.compare(a.getDoc_type_id(), b.getDoc_type_id()));
+	        
+	        List<Integer> idProofDocTypeIds = idProofDocTypes.stream()
+	                .mapToInt(EmpDocType::getDoc_type_id)
+	                .boxed()
+	                .collect(Collectors.toList());
+	        
+	        List<EmpDocuments> uploadedDocs = empDocumentsRepository.findByEmpIdAndDocTypeIds(empId, idProofDocTypeIds);
+	        Set<Integer> uploadedDocTypeIds = uploadedDocs.stream()
+	                .map(doc -> doc.getEmp_doc_type_id().getDoc_type_id())
+	                .collect(Collectors.toSet());
+	        
+	        EducationalDocumentStatusDTO response = new EducationalDocumentStatusDTO();
+	        response.setEmpId(empId);
+	        response.setPayrollId(employee.getPayRollId());
+	        response.setTempPayrollId(employee.getTempPayrollId());
+	        
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> requiredDocumentsList = new ArrayList<>();
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> uploadedDocumentsList = new ArrayList<>();
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> missingDocumentsList = new ArrayList<>();
+	        
+	        for (EmpDocType docType : idProofDocTypes) {
+	            EducationalDocumentStatusDTO.DocumentStatusDTO docStatus = new EducationalDocumentStatusDTO.DocumentStatusDTO();
+	            docStatus.setDocTypeId(docType.getDoc_type_id());
+	            docStatus.setDocName(docType.getDoc_name());
+	            docStatus.setDocType(docType.getDoc_type());
+	            
+	            boolean isUploaded = uploadedDocTypeIds.contains(docType.getDoc_type_id());
+	            docStatus.setIsUploaded(isUploaded);
+	            
+	            if (isUploaded) {
+	                EmpDocuments uploadedDoc = uploadedDocs.stream()
+	                        .filter(doc -> doc.getEmp_doc_type_id().getDoc_type_id() == docType.getDoc_type_id())
+	                        .findFirst()
+	                        .orElse(null);
+	                if (uploadedDoc != null) {
+	                    docStatus.setDocPath(uploadedDoc.getDoc_path());
+	                }
+	                uploadedDocumentsList.add(docStatus);
+	            } else {
+	                missingDocumentsList.add(docStatus);
+	            }
+	            requiredDocumentsList.add(docStatus);
+	        }
+	        
+	        response.setRequiredDocuments(requiredDocumentsList);
+	        response.setUploadedDocuments(uploadedDocumentsList);
+	        response.setMissingDocuments(missingDocumentsList);
+	        
+	        return response;
+	    }
+
+	    /**
+	     * Retrieves only the list of ID Proof documents that have already been uploaded.
+	     * * @param payrollId The employee's payroll ID.
+	     * @return List of uploaded ID proof documents.
+	     */
+	    public List<EducationalDocumentStatusDTO.DocumentStatusDTO> getUploadedIdProofDocuments(String payrollId) {
+	        logger.info("Getting uploaded ID Proof documents for payroll_id: {}", payrollId);
+	        EducationalDocumentStatusDTO status = getIdProofDocumentsStatusByPayrollId(payrollId);
+	        return status.getUploadedDocuments();
+	    }
+
+	    /**
+	     * Retrieves only the list of ID Proof documents that are missing.
+	     * * @param payrollId The employee's payroll ID.
+	     * @return List of missing ID proof documents.
+	     */
+	    public List<EducationalDocumentStatusDTO.DocumentStatusDTO> getMissingIdProofDocuments(String payrollId) {
+	        logger.info("Getting missing ID Proof documents for payroll_id: {}", payrollId);
+	        EducationalDocumentStatusDTO status = getIdProofDocumentsStatusByPayrollId(payrollId);
+	        return status.getMissingDocuments();
+	    }
+
+	    /**
+	     * Retrieves the status of specific required documents (Personal, Previous Employment, Gratuity).
+	     * * @param payrollId The employee's payroll ID.
+	     * @return DTO containing lists of required, uploaded, and missing specific documents.
+	     * @throws ResourceNotFoundException if the employee is not found.
+	     */
+	    public EducationalDocumentStatusDTO getSpecificDocumentsStatusByPayrollId(String payrollId) {
+	        logger.info("Getting specific documents status for payroll_id: {}", payrollId);
+	        
+	        Employee employee = employeeRepository.findByPayrollId(payrollId)
+	                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with payroll_id: " + payrollId));
+	        
+	        Integer empId = employee.getEmp_id();
+	        logger.info("Found employee - emp_id: {}, payroll_id: {}", empId, employee.getPayRollId());
+	        
+	        List<EmpDocType> personalDocTypes = empDocTypeRepository.findByDocTypeAndIsActive("Personal Document");
+	        if (personalDocTypes.isEmpty()) {
+	            personalDocTypes = empDocTypeRepository.findByDocType("Personal Document");
+	        }
+	        
+	        Optional<EmpDocType> prevEmployeeDocOpt = empDocTypeRepository.findByDocNameAndIsActive("PrevEmployeeDoc", 1);
+	        if (prevEmployeeDocOpt.isEmpty()) {
+	            prevEmployeeDocOpt = empDocTypeRepository.findByDocName("PrevEmployeeDoc");
+	        }
+	        
+	        Optional<EmpDocType> gratuityDocOpt = empDocTypeRepository.findByDocNameAndIsActive("Gratuity", 1);
+	        if (gratuityDocOpt.isEmpty()) {
+	            gratuityDocOpt = empDocTypeRepository.findByDocName("Gratuity");
+	        }
+	        if (gratuityDocOpt.isEmpty()) {
+	            gratuityDocOpt = empDocTypeRepository.findByDocName("Gratuity From");
+	        }
+	        
+	        List<EmpDocType> requiredDocTypes = new ArrayList<>(personalDocTypes);
+	        if (prevEmployeeDocOpt.isPresent()) {
+	            requiredDocTypes.add(prevEmployeeDocOpt.get());
+	        }
+	        if (gratuityDocOpt.isPresent()) {
+	            requiredDocTypes.add(gratuityDocOpt.get());
+	        }
+	        
+	        requiredDocTypes.sort((a, b) -> Integer.compare(a.getDoc_type_id(), b.getDoc_type_id()));
+	        
+	        List<Integer> requiredDocTypeIds = requiredDocTypes.stream()
+	                .mapToInt(EmpDocType::getDoc_type_id)
+	                .boxed()
+	                .collect(Collectors.toList());
+	        
+	        List<EmpDocuments> uploadedDocs = empDocumentsRepository.findByEmpIdAndDocTypeIds(empId, requiredDocTypeIds);
+	        Set<Integer> uploadedDocTypeIds = uploadedDocs.stream()
+	                .map(doc -> doc.getEmp_doc_type_id().getDoc_type_id())
+	                .collect(Collectors.toSet());
+	        
+	        EducationalDocumentStatusDTO response = new EducationalDocumentStatusDTO();
+	        response.setEmpId(empId);
+	        response.setPayrollId(employee.getPayRollId());
+	        response.setTempPayrollId(employee.getTempPayrollId());
+	        
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> requiredDocumentsList = new ArrayList<>();
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> uploadedDocumentsList = new ArrayList<>();
+	        List<EducationalDocumentStatusDTO.DocumentStatusDTO> missingDocumentsList = new ArrayList<>();
+	        
+	        for (EmpDocType docType : requiredDocTypes) {
+	            EducationalDocumentStatusDTO.DocumentStatusDTO docStatus = new EducationalDocumentStatusDTO.DocumentStatusDTO();
+	            docStatus.setDocTypeId(docType.getDoc_type_id());
+	            docStatus.setDocName(docType.getDoc_name());
+	            docStatus.setDocType(docType.getDoc_type());
+	            
+	            boolean isUploaded = uploadedDocTypeIds.contains(docType.getDoc_type_id());
+	            docStatus.setIsUploaded(isUploaded);
+	            
+	            if (isUploaded) {
+	                EmpDocuments uploadedDoc = uploadedDocs.stream()
+	                        .filter(doc -> doc.getEmp_doc_type_id().getDoc_type_id() == docType.getDoc_type_id())
+	                        .findFirst()
+	                        .orElse(null);
+	                if (uploadedDoc != null) {
+	                    docStatus.setDocPath(uploadedDoc.getDoc_path());
+	                }
+	                uploadedDocumentsList.add(docStatus);
+	            } else {
+	                missingDocumentsList.add(docStatus);
+	            }
+	            requiredDocumentsList.add(docStatus);
+	        }
+	        
+	        response.setRequiredDocuments(requiredDocumentsList);
+	        response.setUploadedDocuments(uploadedDocumentsList);
+	        response.setMissingDocuments(missingDocumentsList);
+	        
+	        return response;
+	    }
+
+	    /**
+	     * Retrieves only the list of specific documents (Personal/Gratuity/PrevEmployee) that have been uploaded.
+	     * * @param payrollId The employee's payroll ID.
+	     * @return List of uploaded specific documents.
+	     */
+	    public List<EducationalDocumentStatusDTO.DocumentStatusDTO> getUploadedSpecificDocuments(String payrollId) {
+	        logger.info("Getting uploaded specific documents for payroll_id: {}", payrollId);
+	        EducationalDocumentStatusDTO status = getSpecificDocumentsStatusByPayrollId(payrollId);
+	        return status.getUploadedDocuments();
+	    }
+
+	    /**
+	     * Retrieves only the list of specific documents (Personal/Gratuity/PrevEmployee) that are missing.
+	     * * @param payrollId The employee's payroll ID.
+	     * @return List of missing specific documents.
+	     */
+	    public List<EducationalDocumentStatusDTO.DocumentStatusDTO> getMissingSpecificDocuments(String payrollId) {
+	        logger.info("Getting missing specific documents for payroll_id: {}", payrollId);
+	        EducationalDocumentStatusDTO status = getSpecificDocumentsStatusByPayrollId(payrollId);
+	        return status.getMissingDocuments();
 	    }
 	  
 }

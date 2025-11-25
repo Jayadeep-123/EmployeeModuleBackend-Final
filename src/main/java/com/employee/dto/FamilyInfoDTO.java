@@ -30,6 +30,10 @@ public class FamilyInfoDTO {
 	// This will be saved as a document with doc_type_id = 48 (Family Group Photo)
 	private String familyGroupPhotoPath; // Optional - file path/URL after upload
 	
+	// Audit fields - passed from frontend
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
+	
 	// Single reusable DTO for all family members (since they have same fields)
 	// The relationId distinguishes: Father, Mother, Spouse, Son, Daughter, etc.
 	@Data
@@ -39,7 +43,8 @@ public class FamilyInfoDTO {
 		private String firstName;
 		private String lastName;
 		private Boolean isLate; // Late checkbox
-		private String occupation;
+		private Integer occupationId; // Optional - if provided, will look up occupation_name from Occupation table
+		private String occupation; // Occupation name - used if occupationId is not provided or not found
 		private Integer genderId; // NOT USED for Father/Mother (auto-set by backend: Father=Male, Mother=Female). REQUIRED for other relations - foreign key to sce_gender
 		private Integer bloodGroupId; // Required NOT NULL
 		private String email;

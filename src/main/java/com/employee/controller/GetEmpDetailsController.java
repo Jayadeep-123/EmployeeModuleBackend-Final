@@ -35,6 +35,8 @@ public class GetEmpDetailsController {
 	
 	@Autowired GetEmpDetailsService getEmpDetailsService;
 	
+	
+	
 //	@Autowired EmpExperienceDetailsRepository empExperienceDetailsRepo;
 	
 //    @GetMapping("/{empId}/family-details")
@@ -198,6 +200,8 @@ public class GetEmpDetailsController {
 	            return new ResponseEntity<>("An error occurred while fetching details.", HttpStatus.INTERNAL_SERVER_ERROR);
 	        }
 	    }
-
+	    
+	    
+	   
  
 }

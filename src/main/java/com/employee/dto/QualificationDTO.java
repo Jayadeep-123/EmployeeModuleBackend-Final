@@ -18,6 +18,10 @@ public class QualificationDTO {
 	
 	private List<QualificationDetailsDTO> qualifications; // Can have multiple qualifications
 	
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
+	
+	
 	@Data
 	@NoArgsConstructor
 	@AllArgsConstructor

@@ -18,6 +18,10 @@ public class PreviousEmployerInfoDTO {
 	
 	private List<EmployerDetailsDTO> previousEmployers; // Can have multiple employers
 	
+	// Audit fields - passed from frontend
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
+	
 	@Data
 	@NoArgsConstructor
 	@AllArgsConstructor
@@ -32,7 +36,7 @@ public class PreviousEmployerInfoDTO {
 		private String natureOfDuties;
 		private Integer grossSalaryPerMonth; // gross_salary
 		private Integer ctc; // Cost to Company - Note: This field might not be in EmpExperienceDetails entity
-		private Integer preChaitanyaId; // If employee worked at Chaitanya before
+		// Note: preChaitanyaId has been moved to BasicInfoDTO
 	}
 }
 

@@ -27,17 +27,17 @@ public class EmpSubject {
 	private Integer emp_subject_id;
 	
 	@ManyToOne
-	@JoinColumn(name = "emp_id")
+	@JoinColumn(name = "emp_id", nullable = false)
 	private Employee emp_id;
 	
-	@Column(name = "class_id")
-	private Integer class_id; // FK to sce_student.sce_class (nullable, different schema, using Integer instead of @ManyToOne)
+	@Column(name = "orientation_id")
+	private Integer orientation_id; // FK to sce_course.sce_orientation (nullable, different schema, using Integer instead of @ManyToOne)
 	
 	@ManyToOne
-	@JoinColumn(name = "subject_id")
-	private Subject subject_id; // Optional - can be null
+	@JoinColumn(name = "subject_id", nullable = false)
+	private Subject subject_id; // Required NOT NULL
 	
-	@Column(name = "agree_no_period")
+	@Column(name = "agree_no_period", nullable = false)
 	private Integer agree_no_period;
 	
 	@Column(name = "is_active", nullable = false)
@@ -45,10 +45,10 @@ public class EmpSubject {
 	
 	// Audit fields - required NOT NULL columns
 	@Column(name = "created_by", nullable = false)
-	private Integer created_by = 1; // Default to 1 if not provided
+	private Integer created_by; // Will be set from frontend or use entity default
 	
 	@Column(name = "created_date", nullable = false)
-	private Timestamp created_date = new Timestamp(System.currentTimeMillis());
+	private Timestamp created_date;
 	
 	@Column(name = "updated_by")
 	private Integer updated_by;

@@ -39,5 +39,9 @@ public class EmployeeOnboardingDTO {
 	private BankInfoDTO bankInfo;
 	
 	private AgreementInfoDTO agreementInfo;
+	
+	// Audit fields - passed from frontend
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
 }
 

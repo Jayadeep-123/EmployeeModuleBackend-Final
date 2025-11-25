@@ -2,7 +2,7 @@ package com.employee.repository;
  
 import java.util.List;
 import java.util.Optional;
- 
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,43 +19,37 @@ public interface EmployeeRepository extends JpaRepository<Employee, Integer> {
     
     Optional<Employee> findByTempPayrollId(String tempPayrollId);
     
- 
- 
     /**
-     * Finds an employee by the 'payRollId' (camelCase) field.
-     * This matches the 'payRollId' field in Employee.java
+     * Finds an employee by the 'payRollId' field.
+     * Note: This method name relies on Spring Data naming conventions.
+     * If your field is 'payRollId', this works automatically.
      */
     Optional<Employee> findByPayRollId(String payrollId);
- 
+
     /**
      * Finds all employees by their active status.
-     * CORRECTED: Using @Query to map the clean method name
-     * 'findByIsActive' to the database field 'is_active'.
      */
     @Query("SELECT e FROM Employee e WHERE e.is_active = :status")
     List<Employee> findByIsActive(@Param("status") int status);
  
     @Query("SELECT e FROM Employee e "
             + "LEFT JOIN FETCH e.campus_id c "
-            + "LEFT JOIN FETCH c.city " // Fetch city for location
-            + "LEFT JOIN FETCH e.employee_manager_id m " // Fetch Manager
-            + "LEFT JOIN FETCH e.employee_replaceby_id r " // Fetch Replacement
-            + "LEFT JOIN FETCH e.employee_hired h " // Fetch Hired By
-            + "LEFT JOIN FETCH e.modeOfHiring_id moh " // Fetch Mode of Hiring
-            + "LEFT JOIN FETCH e.workingMode_id wm " // Fetch Working Mode
-            + "LEFT JOIN FETCH e.join_type_id jat " // Fetch Joining As
+            + "LEFT JOIN FETCH c.city " 
+            + "LEFT JOIN FETCH e.employee_manager_id m " 
+            + "LEFT JOIN FETCH e.employee_replaceby_id r " 
+            + "LEFT JOIN FETCH e.employee_hired h " 
+            + "LEFT JOIN FETCH e.modeOfHiring_id moh " 
+            + "LEFT JOIN FETCH e.workingMode_id wm " 
+            + "LEFT JOIN FETCH e.join_type_id jat " 
             + "WHERE e.tempPayrollId = :tempPayrollId")
        Optional<Employee> findWorkingInfoByTempPayrollId(@Param("tempPayrollId") String tempPayrollId);
     
     
     @Query("SELECT e FROM Employee e "
-            + "LEFT JOIN FETCH e.qualification_id q " // The highest qualification type
+            + "LEFT JOIN FETCH e.qualification_id q " 
             + "WHERE e.tempPayrollId = :tempPayrollId")
        Optional<Employee> findHighestQualificationDetailsByTempPayrollId(@Param("tempPayrollId") String tempPayrollId);
        
-       // We also need a method to fetch the *specific* EmpQualification record
-       // that corresponds to the highest qualification_id stored in the Employee table.
-       // This is needed for fields like University, Institute, PassedoutYear, etc.
        @Query("SELECT eq FROM EmpQualification eq "
        	 + "JOIN eq.emp_id e "
        	 + "LEFT JOIN FETCH eq.qualification_degree_id qd "
@@ -63,11 +57,9 @@ public interface EmployeeRepository extends JpaRepository<Employee, Integer> {
        Optional<EmpQualification> findHighestEmpQualificationRecord(@Param("tempPayrollId") String tempPayrollId);
 
        
-       
-       
        @Query("SELECT e FROM Employee e JOIN FETCH e.designation d "
                + "WHERE e.department.department_id = :departmentId "
-               + "AND e.campus_id.campusId = :campusId " // <--- NEW CONDITION ADDED
+               + "AND e.campus_id.campusId = :campusId " 
                + "AND e.is_active = 1")
           List<Employee> findActiveEmployeesByDepartmentAndCampus(
                   @Param("departmentId") int departmentId,
@@ -82,15 +74,16 @@ public interface EmployeeRepository extends JpaRepository<Employee, Integer> {
        @Query("SELECT e FROM Employee e WHERE e.primary_mobile_no = :mobileNo AND e.emp_id != :empId")
        Optional<Employee> findByPrimary_mobile_noExcludingEmpId(@Param("mobileNo") Long mobileNo, @Param("empId") Integer empId);
        
-       /**
-        * Find maximum temp_payroll_id by campus code prefix
-        * Used for generating next temp_payroll_id in Employee table
-        * Format: TEMP{campusCode}{4-digit-number}
-        */
        @Query("SELECT MAX(e.tempPayrollId) FROM Employee e WHERE e.tempPayrollId LIKE :keyPrefix")
        String findMaxTempPayrollIdByKey(@Param("keyPrefix") String keyPrefix);
        
        @Query("SELECT e FROM Employee e WHERE e.primary_mobile_no = :mobileNo")
        Optional<Employee> findByPrimary_mobile_no(@Param("mobileNo") Long mobileNo);
+       
+       // --- THE FIX IS HERE ---
+       // 1. Changed 'e.payroll_id' (DB Column) to 'e.payRollId' (Java Variable)
+       // 2. Ensure this matches your Employee.java field exactly.
+       @Query("SELECT e FROM Employee e WHERE e.payRollId = :payrollId")
+       Optional<Employee> findByPayrollId(@Param("payrollId") String payrollId);
+
 }
- 

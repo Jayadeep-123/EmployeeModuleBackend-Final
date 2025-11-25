@@ -19,6 +19,7 @@ public class BasicInfoDTO {
 	
 	// Employee Entity fields
 	private Integer empId; // Generated after save - will be included in response
+	private Integer modeOfHiringId; 
 	private String firstName;
 	private String lastName;
 	private Date dateOfJoin;
@@ -30,8 +31,8 @@ public class BasicInfoDTO {
 	private Integer genderId;
 	private Integer referenceEmpId; // Referred By
 	private Integer hiredByEmpId; // Hired By
-	private Integer designationId;
-	private Integer departmentId;
+	// Note: designationId and departmentId are now handled in CategoryInfoDTO only
+	// Removed from BasicInfoDTO to avoid conflicts - these should be set via saveCategoryInfo API
 	private Integer managerId; // Manager
 	private Integer categoryId;
 	private Integer reportingManagerId;
@@ -40,7 +41,7 @@ public class BasicInfoDTO {
 	private Integer empWorkModeId; // Working Mode
 	private Integer replacedByEmpId; // Replacement Employee
 	private Integer joinTypeId; // Joining As
-	private Integer modeOfHiringId; // Mode of Hiring
+// Mode of Hiring
 	
 	// Contract dates - required when joinTypeId = 4 (Contract)
 	private Date contractStartDate; // Contract start date
@@ -51,7 +52,10 @@ public class BasicInfoDTO {
 	private String adhaarName;
 	private Date dateOfBirth;
 	
+	@JsonAlias({"aadhaarNum", "aadharNumber", "aadhaarNumber", "aadharNo", "aadhaarNo"})
 	private String aadharNum;
+	
+	@JsonAlias({"aadharEnrolmentNum", "aadhaarEnrolmentNum", "aadharEnrolmentNo", "aadhaarEnrolmentNo"})
 	private String aadharEnrolmentNum; // Aadhaar Enrollment No
 	private String pancardNum;
 	
@@ -79,6 +83,7 @@ public class BasicInfoDTO {
 	
 	// Working Information
 	private Integer campusId;
+	private Integer buildingId; // Building ID (FK to sce_campus.sce_building)
 	
 	private Integer totalExperience; // Total Years of Experience
 	
@@ -87,8 +92,12 @@ public class BasicInfoDTO {
 	
 	// Audit field - passed from frontend
 	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
 	
 	// Temp Payroll ID - for validation against SkillTestDetl table
 	private String tempPayrollId; // Optional - validates against sce_skill_test_detl.temp_payroll_id
+	
+	// Previous Chaitanya Employee ID - if employee worked at Chaitanya before
+	private Integer preChaitanyaId; // Optional - validates that employee exists with is_active = 0
 	
 }

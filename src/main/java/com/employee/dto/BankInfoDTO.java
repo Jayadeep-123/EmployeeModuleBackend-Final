@@ -26,6 +26,9 @@ public class BankInfoDTO {
 	
 	// Salary Account Information
 	private SalaryAccountDTO salaryAccount;
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
+	
 	
 	@Data
 	@NoArgsConstructor

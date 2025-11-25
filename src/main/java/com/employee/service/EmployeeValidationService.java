@@ -25,6 +25,7 @@ import com.employee.entity.EmpQualification;
 import com.employee.entity.Employee;
 import com.employee.exception.ResourceNotFoundException;
 import com.employee.repository.BloodGroupRepository;
+import com.employee.repository.BuildingRepository;
 import com.employee.repository.CampusRepository;
 import com.employee.repository.CategoryRepository;
 import com.employee.repository.CityRepository;
@@ -100,6 +101,8 @@ public class EmployeeValidationService {
     private SkillTestDetailsRepository skillTestDetlRepository;
     @Autowired
     private CampusRepository campusRepository;
+    @Autowired
+    private BuildingRepository buildingRepository;
     @Autowired
     private EmpPaymentTypeRepository empPaymentTypeRepository;
     @Autowired
@@ -182,6 +185,8 @@ public class EmployeeValidationService {
      * Validate all onboarding data BEFORE any database operation
      * This prevents ID consumption when validation fails
      * Call this method BEFORE saveBasicInfo to avoid consuming emp_id
+     * 
+     * Note: basicInfo can be null when validating only remaining tabs (e.g., in saveRemainingTabs)
      */
     public void validateOnboardingData(EmployeeOnboardingDTO onboardingDTO) {
         if (onboardingDTO == null) {
@@ -189,9 +194,9 @@ public class EmployeeValidationService {
         }
 
         BasicInfoDTO basicInfo = onboardingDTO.getBasicInfo();
-        if (basicInfo == null) {
-            throw new ResourceNotFoundException("Basic Info is required");
-        }
+        // Allow basicInfo to be null for remaining tabs validation
+        // Only validate basicInfo if it's provided
+        if (basicInfo != null) {
 
         if (basicInfo.getFirstName() == null || basicInfo.getFirstName().trim().isEmpty()) {
             throw new ResourceNotFoundException("First Name is required");
@@ -219,19 +224,8 @@ public class EmployeeValidationService {
             throw new ResourceNotFoundException("Gender ID is required (NOT NULL column)");
         }
 
-        if (basicInfo.getDesignationId() != null) {
-            designationRepository.findById(basicInfo.getDesignationId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Designation not found with ID: " + basicInfo.getDesignationId()));
-        } else {
-            throw new ResourceNotFoundException("Designation ID is required (NOT NULL column)");
-        }
-
-        if (basicInfo.getDepartmentId() != null) {
-            departmentRepository.findById(basicInfo.getDepartmentId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Department not found with ID: " + basicInfo.getDepartmentId()));
-        } else {
-            throw new ResourceNotFoundException("Department ID is required (NOT NULL column)");
-        }
+        // Note: designationId and departmentId are now handled in CategoryInfoDTO only
+        // Validation for these fields should be done when CategoryInfo is saved
 
         if (basicInfo.getCategoryId() != null) {
             categoryRepository.findById(basicInfo.getCategoryId())
@@ -263,6 +257,12 @@ public class EmployeeValidationService {
         if (basicInfo.getReplacedByEmpId() != null && basicInfo.getReplacedByEmpId() > 0) {
             employeeRepository.findByIdAndIs_active(basicInfo.getReplacedByEmpId(), 0)
                     .orElseThrow(() -> new ResourceNotFoundException("Inactive Replacement Employee not found with ID: " + basicInfo.getReplacedByEmpId() + ". Only inactive employees (is_active = 0) can be used as replacement."));
+        }
+
+        // Validate preChaitanyaId: if entered, must be an inactive employee (is_active = 0)
+        if (basicInfo.getPreChaitanyaId() != null && basicInfo.getPreChaitanyaId() > 0) {
+            employeeRepository.findByIdAndIs_active(basicInfo.getPreChaitanyaId(), 0)
+                    .orElseThrow(() -> new ResourceNotFoundException("Previous Chaitanya Employee not found with ID: " + basicInfo.getPreChaitanyaId() + ". Only inactive employees (is_active = 0) can be used as previous Chaitanya employee."));
         }
 
         if (basicInfo.getCampusId() != null && basicInfo.getCampusId() > 0) {
@@ -300,6 +300,60 @@ public class EmployeeValidationService {
                     .orElseThrow(() -> new ResourceNotFoundException("Mode of Hiring not found with ID: " + basicInfo.getModeOfHiringId()));
         }
 
+        // Validate BloodGroup ID (REQUIRED - NOT NULL column in EmpDetails)
+        if (basicInfo.getBloodGroupId() == null) {
+            throw new ResourceNotFoundException("BloodGroup ID is required (NOT NULL column)");
+        }
+        bloodGroupRepository.findByIdAndIsActive(basicInfo.getBloodGroupId(), 1)
+                .orElseThrow(() -> new ResourceNotFoundException("Active BloodGroup not found with ID: " + basicInfo.getBloodGroupId()));
+
+        // Validate Caste ID (REQUIRED - NOT NULL column in EmpDetails)
+        if (basicInfo.getCasteId() == null) {
+            throw new ResourceNotFoundException("Caste ID is required (NOT NULL column)");
+        }
+        // Note: Caste validation will be done in entity preparation as casteRepository is not available in validation service
+        // This check ensures the field is provided
+
+        // Validate Religion ID (REQUIRED - NOT NULL column in EmpDetails)
+        if (basicInfo.getReligionId() == null) {
+            throw new ResourceNotFoundException("Religion ID is required (NOT NULL column)");
+        }
+        // Note: Religion validation will be done in entity preparation as religionRepository is not available in validation service
+        // This check ensures the field is provided
+
+        // Validate MaritalStatus ID (REQUIRED - NOT NULL column in EmpDetails)
+        if (basicInfo.getMaritalStatusId() == null) {
+            throw new ResourceNotFoundException("MaritalStatus ID is required (NOT NULL column)");
+        }
+        // Note: MaritalStatus validation will be done in entity preparation as maritalStatusRepository is not available in validation service
+        // This check ensures the field is provided
+
+        // Validate Emergency Relation ID (OPTIONAL - can be null)
+        if (basicInfo.getEmergencyRelationId() != null && basicInfo.getEmergencyRelationId() > 0) {
+            relationRepository.findById(basicInfo.getEmergencyRelationId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Emergency Relation not found with ID: " + basicInfo.getEmergencyRelationId()));
+        }
+
+        // Validate Emergency Phone Number (REQUIRED - NOT NULL column in EmpDetails)
+        if (basicInfo.getEmergencyPhNo() == null || basicInfo.getEmergencyPhNo().trim().isEmpty()) {
+            throw new ResourceNotFoundException("Emergency contact phone number (emergencyPhNo) is required (NOT NULL column)");
+        }
+
+        // Validate Aadhaar Number format IF provided (optional field)
+        if (basicInfo.getAadharNum() != null && !basicInfo.getAadharNum().trim().isEmpty()) {
+            String aadhar = basicInfo.getAadharNum().trim();
+            
+            // Layer 1: Format validation - must be exactly 12 numeric digits
+            if (!aadhar.matches("^[0-9]{12}$")) {
+                throw new ResourceNotFoundException("Aadhaar must be exactly 12 numeric digits. Please remove any spaces, dashes, or special characters.");
+            }
+            
+            // Layer 2: Verhoeff algorithm validation - checks mathematical validity
+            if (!isValidAadhaar(aadhar)) {
+                throw new ResourceNotFoundException("Invalid Aadhaar number format. Please verify the Aadhaar number and try again.");
+            }
+        }
+
         // Validate tempPayrollId against SkillTestDetl table if provided
         if (basicInfo.getTempPayrollId() != null && !basicInfo.getTempPayrollId().trim().isEmpty()) {
             skillTestDetlRepository.findByTempPayrollId(basicInfo.getTempPayrollId())
@@ -308,7 +362,10 @@ public class EmployeeValidationService {
             // Note: We no longer throw error if temp_payroll_id already exists
             // The onboardEmployee method will handle both INSERT (new employee) and UPDATE (existing employee) cases
         }
+        } // End of basicInfo validation block - allow null basicInfo for remaining tabs validation
 
+        // Validate remaining tabs (address, family, previous employer, qualification, documents, category info, bank info)
+        // These validations run regardless of whether basicInfo is present
         if (onboardingDTO.getAddressInfo() != null) {
             AddressInfoDTO addressInfo = onboardingDTO.getAddressInfo();
 
@@ -328,7 +385,11 @@ public class EmployeeValidationService {
             }
         }
 
-        if (onboardingDTO.getAddressInfo() != null && onboardingDTO.getAddressInfo().getPermanentAddress() != null) {
+        // Only validate permanent address if permanentAddressSameAsCurrent is NOT true
+        // If permanentAddressSameAsCurrent = true, permanent address is ignored (can be null/empty)
+        if (onboardingDTO.getAddressInfo() != null 
+                && !Boolean.TRUE.equals(onboardingDTO.getAddressInfo().getPermanentAddressSameAsCurrent())
+                && onboardingDTO.getAddressInfo().getPermanentAddress() != null) {
             AddressInfoDTO addressInfo = onboardingDTO.getAddressInfo();
             if (addressInfo.getPermanentAddress().getCityId() != null) {
                 cityRepository.findById(addressInfo.getPermanentAddress().getCityId())
@@ -704,5 +765,484 @@ public class EmployeeValidationService {
             }
         }
     }
-}
 
+    // ============================================================================
+    // TAB-BASED VALIDATION METHODS (for EmployeeBasicInfoTabService and EmployeeRemainingTabService)
+    // ============================================================================
+
+    /**
+     * Validate Basic Info DTO for tab-based API
+     */
+    public void validateBasicInfo(BasicInfoDTO basicInfo, String tempPayrollId) {
+        if (basicInfo == null) {
+            throw new ResourceNotFoundException("Basic Info is required");
+        }
+
+        if (basicInfo.getFirstName() == null || basicInfo.getFirstName().trim().isEmpty()) {
+            throw new ResourceNotFoundException("First Name is required");
+        }
+
+        if (basicInfo.getFirstName().length() > 50) {
+            throw new ResourceNotFoundException("First Name cannot exceed 50 characters");
+        }
+
+        if (basicInfo.getLastName() == null || basicInfo.getLastName().trim().isEmpty()) {
+            throw new ResourceNotFoundException("Last Name is required");
+        }
+
+        if (basicInfo.getLastName().length() > 50) {
+            throw new ResourceNotFoundException("Last Name cannot exceed 50 characters");
+        }
+
+        if (basicInfo.getDateOfJoin() == null) {
+            throw new ResourceNotFoundException("Date of Join is required");
+        }
+
+        if (basicInfo.getPrimaryMobileNo() == null || basicInfo.getPrimaryMobileNo() == 0) {
+            throw new ResourceNotFoundException("Primary Mobile Number is required");
+        }
+
+        if (basicInfo.getEmail() != null && basicInfo.getEmail().length() > 50) {
+            throw new ResourceNotFoundException("Email cannot exceed 50 characters");
+        }
+
+        if (basicInfo.getGenderId() != null) {
+            genderRepository.findById(basicInfo.getGenderId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Gender not found with ID: " + basicInfo.getGenderId()));
+        } else {
+            throw new ResourceNotFoundException("Gender ID is required (NOT NULL column)");
+        }
+
+        // Note: designationId and departmentId are now handled in CategoryInfoDTO only
+        // Validation for these fields should be done when CategoryInfo is saved
+
+        if (basicInfo.getCategoryId() != null) {
+            categoryRepository.findById(basicInfo.getCategoryId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Category not found with ID: " + basicInfo.getCategoryId()));
+        } else {
+            throw new ResourceNotFoundException("Category ID is required (NOT NULL column)");
+        }
+
+        if (basicInfo.getReferenceEmpId() != null && basicInfo.getReferenceEmpId() > 0) {
+            employeeRepository.findByIdAndIs_active(basicInfo.getReferenceEmpId(), 1)
+                    .orElseThrow(() -> new ResourceNotFoundException("Active Reference Employee not found with ID: " + basicInfo.getReferenceEmpId()));
+        }
+
+        if (basicInfo.getHiredByEmpId() != null && basicInfo.getHiredByEmpId() > 0) {
+            employeeRepository.findByIdAndIs_active(basicInfo.getHiredByEmpId(), 1)
+                    .orElseThrow(() -> new ResourceNotFoundException("Active Hired By Employee not found with ID: " + basicInfo.getHiredByEmpId()));
+        }
+
+        if (basicInfo.getManagerId() != null && basicInfo.getManagerId() > 0) {
+            employeeRepository.findByIdAndIs_active(basicInfo.getManagerId(), 1)
+                    .orElseThrow(() -> new ResourceNotFoundException("Active Manager not found with ID: " + basicInfo.getManagerId()));
+        }
+
+        if (basicInfo.getReportingManagerId() != null && basicInfo.getReportingManagerId() > 0) {
+            employeeRepository.findByIdAndIs_active(basicInfo.getReportingManagerId(), 1)
+                    .orElseThrow(() -> new ResourceNotFoundException("Active Reporting Manager not found with ID: " + basicInfo.getReportingManagerId()));
+        }
+
+        if (basicInfo.getReplacedByEmpId() != null && basicInfo.getReplacedByEmpId() > 0) {
+            employeeRepository.findByIdAndIs_active(basicInfo.getReplacedByEmpId(), 0)
+                    .orElseThrow(() -> new ResourceNotFoundException("Inactive Replacement Employee not found with ID: " + basicInfo.getReplacedByEmpId() + ". Only inactive employees (is_active = 0) can be used as replacement."));
+        }
+
+        // Validate preChaitanyaId: if entered, must be an inactive employee (is_active = 0)
+        if (basicInfo.getPreChaitanyaId() != null && basicInfo.getPreChaitanyaId() > 0) {
+            employeeRepository.findByIdAndIs_active(basicInfo.getPreChaitanyaId(), 0)
+                    .orElseThrow(() -> new ResourceNotFoundException("Previous Chaitanya Employee not found with ID: " + basicInfo.getPreChaitanyaId() + ". Only inactive employees (is_active = 0) can be used as previous Chaitanya employee."));
+        }
+
+        if (basicInfo.getCampusId() != null && basicInfo.getCampusId() > 0) {
+            campusRepository.findByCampusIdAndIsActive(basicInfo.getCampusId(), 1)
+                    .orElseThrow(() -> new ResourceNotFoundException("Active Campus not found with ID: " + basicInfo.getCampusId()));
+        }
+
+        if (basicInfo.getEmpTypeId() != null) {
+            employeeTypeRepository.findById(basicInfo.getEmpTypeId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Employee Type not found with ID: " + basicInfo.getEmpTypeId()));
+        }
+
+        if (basicInfo.getEmpWorkModeId() != null) {
+            workingModeRepository.findById(basicInfo.getEmpWorkModeId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Working Mode not found with ID: " + basicInfo.getEmpWorkModeId()));
+        }
+
+        if (basicInfo.getJoinTypeId() != null) {
+            joiningAsRepository.findById(basicInfo.getJoinTypeId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Join Type not found with ID: " + basicInfo.getJoinTypeId()));
+
+            if (basicInfo.getJoinTypeId() == 3) {
+                if (basicInfo.getReplacedByEmpId() == null || basicInfo.getReplacedByEmpId() <= 0) {
+                    throw new ResourceNotFoundException(
+                            "replacedByEmpId is required when joinTypeId is 3 (Replacement). Please provide a valid replacement employee ID.");
+                }
+            }
+        }
+
+        if (basicInfo.getModeOfHiringId() != null) {
+            modeOfHiringRepository.findById(basicInfo.getModeOfHiringId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Mode of Hiring not found with ID: " + basicInfo.getModeOfHiringId()));
+        }
+
+        // Validate tempPayrollId against SkillTestDetl table if provided
+        if (tempPayrollId != null && !tempPayrollId.trim().isEmpty()) {
+            skillTestDetlRepository.findByTempPayrollId(tempPayrollId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Temp Payroll ID not found in Skill Test Details: " + tempPayrollId + ". Please provide a valid temp payroll ID."));
+        }
+    }
+
+    /**
+     * Validate Address Info DTO for tab-based API
+     */
+    public void validateAddressInfo(AddressInfoDTO addressInfo) {
+        if (addressInfo == null) {
+            return; // Address info is optional
+        }
+
+        if (addressInfo.getCurrentAddress() != null) {
+            if (addressInfo.getCurrentAddress().getCityId() != null) {
+                cityRepository.findById(addressInfo.getCurrentAddress().getCityId())
+                        .orElseThrow(() -> new ResourceNotFoundException("City not found with ID: " + addressInfo.getCurrentAddress().getCityId()));
+            }
+            if (addressInfo.getCurrentAddress().getStateId() != null) {
+                stateRepository.findById(addressInfo.getCurrentAddress().getStateId())
+                        .orElseThrow(() -> new ResourceNotFoundException("State not found with ID: " + addressInfo.getCurrentAddress().getStateId()));
+            }
+            if (addressInfo.getCurrentAddress().getCountryId() != null) {
+                countryRepository.findById(addressInfo.getCurrentAddress().getCountryId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Country not found with ID: " + addressInfo.getCurrentAddress().getCountryId()));
+            }
+            if (addressInfo.getCurrentAddress().getPin() != null && addressInfo.getCurrentAddress().getPin().length() > 10) {
+                throw new ResourceNotFoundException("PIN code cannot exceed 10 characters");
+            }
+        }
+
+        // Only validate permanent address if permanentAddressSameAsCurrent is NOT true
+        // If permanentAddressSameAsCurrent = true, permanent address is ignored (can be null/empty)
+        if (!Boolean.TRUE.equals(addressInfo.getPermanentAddressSameAsCurrent()) && addressInfo.getPermanentAddress() != null) {
+            if (addressInfo.getPermanentAddress().getCityId() != null) {
+                cityRepository.findById(addressInfo.getPermanentAddress().getCityId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Permanent Address City not found with ID: " + addressInfo.getPermanentAddress().getCityId()));
+            }
+            if (addressInfo.getPermanentAddress().getStateId() != null) {
+                stateRepository.findById(addressInfo.getPermanentAddress().getStateId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Permanent Address State not found with ID: " + addressInfo.getPermanentAddress().getStateId()));
+            }
+            if (addressInfo.getPermanentAddress().getCountryId() != null) {
+                countryRepository.findById(addressInfo.getPermanentAddress().getCountryId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Permanent Address Country not found with ID: " + addressInfo.getPermanentAddress().getCountryId()));
+            }
+            if (addressInfo.getPermanentAddress().getPin() != null && addressInfo.getPermanentAddress().getPin().length() > 10) {
+                throw new ResourceNotFoundException("PIN code cannot exceed 10 characters");
+            }
+        }
+    }
+
+    /**
+     * Validate Family Info DTO for tab-based API
+     */
+    public void validateFamilyInfo(FamilyInfoDTO familyInfo) {
+        if (familyInfo == null) {
+            return; // Family info is optional
+        }
+
+        // Validate Family Group Photo document type if provided
+        if (familyInfo.getFamilyGroupPhotoPath() != null && !familyInfo.getFamilyGroupPhotoPath().trim().isEmpty()) {
+            empDocTypeRepository.findByDocNameAndIsActive("Family Group Photo", 1)
+                    .orElseThrow(() -> new ResourceNotFoundException("Family Group Photo document type not found or inactive in document type master. Please ensure the document type is configured and active."));
+        }
+
+        if (familyInfo.getFamilyMembers() != null) {
+            for (FamilyInfoDTO.FamilyMemberDTO member : familyInfo.getFamilyMembers()) {
+                if (member == null) continue;
+
+                if (member.getRelationId() == null) {
+                    throw new ResourceNotFoundException("Relation ID is required for family member: " + member.getFirstName());
+                }
+
+                relationRepository.findById(member.getRelationId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Relation not found with ID: " + member.getRelationId() + " for family member: " + member.getFirstName()));
+
+                // Gender validation: For Father (relationId=1) and Mother (relationId=2), gender is auto-set by backend
+                if (member.getRelationId() != 1 && member.getRelationId() != 2) {
+                    if (member.getGenderId() == null) {
+                        throw new ResourceNotFoundException("Gender ID is required for family member: " + member.getFirstName() +
+                                " (relationId: " + member.getRelationId() + "). Gender is only auto-set for Father and Mother.");
+                    }
+                    genderRepository.findById(member.getGenderId())
+                            .orElseThrow(() -> new ResourceNotFoundException("Gender not found with ID: " + member.getGenderId() + " for family member: " + member.getFirstName()));
+                }
+
+                if (member.getBloodGroupId() == null) {
+                    throw new ResourceNotFoundException("Blood Group ID is required for family member: " + member.getFirstName());
+                }
+                bloodGroupRepository.findByIdAndIsActive(member.getBloodGroupId(), 1)
+                        .orElseThrow(() -> new ResourceNotFoundException("Active Blood Group not found with ID: " + member.getBloodGroupId() + " for family member: " + member.getFirstName()));
+
+                if (member.getNationality() == null || member.getNationality().trim().isEmpty()) {
+                    throw new ResourceNotFoundException("Nationality is required for family member: " + member.getFirstName());
+                }
+
+                if (member.getOccupation() == null || member.getOccupation().trim().isEmpty()) {
+                    throw new ResourceNotFoundException("Occupation is required for family member: " + member.getFirstName());
+                }
+            }
+        }
+    }
+
+    /**
+     * Validate Previous Employer Info DTO for tab-based API
+     */
+    public void validatePreviousEmployerInfo(PreviousEmployerInfoDTO previousEmployerInfo) {
+        if (previousEmployerInfo == null) {
+            return; // Previous employer info is optional
+        }
+
+        if (previousEmployerInfo.getPreviousEmployers() != null) {
+            for (PreviousEmployerInfoDTO.EmployerDetailsDTO employer : previousEmployerInfo.getPreviousEmployers()) {
+                if (employer == null) continue;
+
+                if (employer.getCompanyName() == null || employer.getCompanyName().trim().isEmpty()) {
+                    throw new ResourceNotFoundException("Company Name is required for previous employer");
+                }
+                if (employer.getCompanyName().length() > 50) {
+                    throw new ResourceNotFoundException("Company Name cannot exceed 50 characters");
+                }
+                if (employer.getFromDate() == null) {
+                    throw new ResourceNotFoundException("From Date is required for previous employer: " + employer.getCompanyName());
+                }
+                if (employer.getToDate() == null) {
+                    throw new ResourceNotFoundException("To Date is required for previous employer: " + employer.getCompanyName());
+                }
+                if (employer.getDesignation() == null || employer.getDesignation().trim().isEmpty()) {
+                    throw new ResourceNotFoundException("Designation is required for previous employer: " + employer.getCompanyName());
+                }
+                if (employer.getDesignation().length() > 50) {
+                    throw new ResourceNotFoundException("Designation cannot exceed 50 characters");
+                }
+                if (employer.getLeavingReason() == null || employer.getLeavingReason().trim().isEmpty()) {
+                    throw new ResourceNotFoundException("Leaving Reason is required for previous employer: " + employer.getCompanyName());
+                }
+                if (employer.getLeavingReason().length() > 50) {
+                    throw new ResourceNotFoundException("Leaving Reason cannot exceed 50 characters");
+                }
+                if (employer.getNatureOfDuties() == null || employer.getNatureOfDuties().trim().isEmpty()) {
+                    throw new ResourceNotFoundException("Nature of Duties is required for previous employer: " + employer.getCompanyName());
+                }
+                if (employer.getNatureOfDuties().length() > 50) {
+                    throw new ResourceNotFoundException("Nature of Duties cannot exceed 50 characters");
+                }
+                if (employer.getCompanyAddressLine1() == null || employer.getCompanyAddressLine1().trim().isEmpty()) {
+                    throw new ResourceNotFoundException("Company Address Line 1 is required for previous employer: " + employer.getCompanyName());
+                }
+                String companyAddress = employer.getCompanyAddressLine1() + 
+                        (employer.getCompanyAddressLine2() != null ? " " + employer.getCompanyAddressLine2() : "");
+                if (companyAddress.trim().length() > 50) {
+                    throw new ResourceNotFoundException("Company Address cannot exceed 50 characters");
+                }
+            }
+        }
+    }
+
+    /**
+     * Validate Qualification DTO for tab-based API
+     */
+    public void validateQualification(QualificationDTO qualification) {
+        if (qualification == null) {
+            return; // Qualification is optional
+        }
+
+        if (qualification.getQualifications() != null) {
+            // Validate: Only ONE qualification should have isHighest = true
+            long highestCount = qualification.getQualifications().stream()
+                    .filter(qual -> qual != null && Boolean.TRUE.equals(qual.getIsHighest()))
+                    .count();
+
+            if (highestCount > 1) {
+                throw new IllegalArgumentException(
+                        "Only one qualification can be marked as highest. Found " + highestCount + " qualifications with isHighest = true.");
+            }
+
+            for (QualificationDTO.QualificationDetailsDTO qual : qualification.getQualifications()) {
+                if (qual == null) continue;
+
+                if (qual.getQualificationId() != null) {
+                    qualificationRepository.findById(qual.getQualificationId())
+                            .orElseThrow(() -> new ResourceNotFoundException("Qualification not found with ID: " + qual.getQualificationId()));
+                }
+                if (qual.getQualificationDegreeId() != null) {
+                    qualificationDegreeRepository.findById(qual.getQualificationDegreeId())
+                            .orElseThrow(() -> new ResourceNotFoundException("Qualification Degree not found with ID: " + qual.getQualificationDegreeId()));
+                }
+            }
+        }
+    }
+
+    /**
+     * Validate Documents DTO for tab-based API
+     */
+    public void validateDocuments(DocumentDTO documents) {
+        if (documents == null) {
+            return; // Documents are optional
+        }
+
+        if (documents.getDocuments() != null) {
+            for (DocumentDTO.DocumentDetailsDTO doc : documents.getDocuments()) {
+                if (doc == null) continue;
+
+                if (doc.getDocTypeId() == null) {
+                    throw new ResourceNotFoundException("Document Type ID is required for document");
+                }
+                empDocTypeRepository.findById(doc.getDocTypeId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Document Type not found with ID: " + doc.getDocTypeId()));
+            }
+        }
+    }
+
+    /**
+     * Validate Category Info DTO for tab-based API
+     */
+    public void validateCategoryInfo(CategoryInfoDTO categoryInfo) {
+        if (categoryInfo == null) {
+            return; // Category info is optional
+        }
+
+        if (categoryInfo.getEmployeeTypeId() != null) {
+            employeeTypeRepository.findById(categoryInfo.getEmployeeTypeId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Employee Type not found with ID: " + categoryInfo.getEmployeeTypeId()));
+        }
+        if (categoryInfo.getDepartmentId() != null) {
+            departmentRepository.findById(categoryInfo.getDepartmentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Department not found with ID: " + categoryInfo.getDepartmentId()));
+        }
+        if (categoryInfo.getDesignationId() != null) {
+            designationRepository.findById(categoryInfo.getDesignationId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Designation not found with ID: " + categoryInfo.getDesignationId()));
+        }
+        if (categoryInfo.getSubjectId() != null && categoryInfo.getSubjectId() > 0) {
+            subjectRepository.findById(categoryInfo.getSubjectId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Subject not found with ID: " + categoryInfo.getSubjectId()));
+        }
+    }
+
+    /**
+     * Validate Bank Info DTO for tab-based API
+     */
+    public void validateBankInfo(BankInfoDTO bankInfo) {
+        if (bankInfo == null) {
+            return; // Bank info is optional
+        }
+
+        if (bankInfo.getPaymentTypeId() != null && bankInfo.getPaymentTypeId() > 0) {
+            empPaymentTypeRepository.findByIdAndIsActive(bankInfo.getPaymentTypeId(), 1)
+                    .orElseThrow(() -> new ResourceNotFoundException("Active Payment Type not found with ID: " + bankInfo.getPaymentTypeId()));
+        }
+
+        if (bankInfo.getPersonalAccount() != null) {
+            if (bankInfo.getPersonalAccount().getAccountNo() == null || bankInfo.getPersonalAccount().getAccountNo().trim().isEmpty()) {
+                throw new ResourceNotFoundException("Personal Account Number is required");
+            }
+            try {
+                Long.parseLong(bankInfo.getPersonalAccount().getAccountNo());
+            } catch (NumberFormatException e) {
+                throw new ResourceNotFoundException("Personal Account Number must be numeric");
+            }
+            if (bankInfo.getPersonalAccount().getIfscCode() == null || bankInfo.getPersonalAccount().getIfscCode().trim().isEmpty()) {
+                throw new ResourceNotFoundException("Personal Account IFSC Code is required");
+            }
+            if (bankInfo.getPersonalAccount().getAccountHolderName() == null || bankInfo.getPersonalAccount().getAccountHolderName().trim().isEmpty()) {
+                throw new ResourceNotFoundException("Personal Account Holder Name is required");
+            }
+        }
+
+        // Only validate salary account if it has actual data (at least accountNo is provided)
+        // If salaryAccount object exists but is empty, treat it as not provided
+        if (bankInfo.getSalaryAccount() != null 
+                && bankInfo.getSalaryAccount().getAccountNo() != null 
+                && !bankInfo.getSalaryAccount().getAccountNo().trim().isEmpty()) {
+            // Salary account has data, validate all required fields
+            if (bankInfo.getBankId() != null && bankInfo.getBankId() > 0) {
+                orgBankRepository.findById(bankInfo.getBankId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Organization Bank not found with ID: " + bankInfo.getBankId()));
+            }
+            if (bankInfo.getBankBranchId() != null && bankInfo.getBankBranchId() > 0) {
+                orgBankBranchRepository.findById(bankInfo.getBankBranchId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Organization Bank Branch not found with ID: " + bankInfo.getBankBranchId()));
+            }
+            if (bankInfo.getSalaryAccount().getAccountNo() == null || bankInfo.getSalaryAccount().getAccountNo().trim().isEmpty()) {
+                throw new ResourceNotFoundException("Salary Account Number is required");
+            }
+            try {
+                Long.parseLong(bankInfo.getSalaryAccount().getAccountNo());
+            } catch (NumberFormatException e) {
+                throw new ResourceNotFoundException("Salary Account Number must be numeric");
+            }
+            if (bankInfo.getSalaryAccount().getIfscCode() == null || bankInfo.getSalaryAccount().getIfscCode().trim().isEmpty()) {
+                throw new ResourceNotFoundException("Salary Account IFSC Code is required");
+            }
+            if (bankInfo.getSalaryAccount().getAccountHolderName() == null || bankInfo.getSalaryAccount().getAccountHolderName().trim().isEmpty()) {
+                throw new ResourceNotFoundException("Salary Account Holder Name is required");
+            }
+        }
+    }
+
+    /**
+     * Validate Aadhaar number using Verhoeff algorithm
+     * This algorithm checks the mathematical validity of the Aadhaar number structure
+     * 
+     * @param aadhaar 12-digit Aadhaar number
+     * @return true if Aadhaar format is valid, false otherwise
+     */
+    private boolean isValidAadhaar(String aadhaar) {
+
+        if (aadhaar == null || !aadhaar.matches("\\d{12}")) {
+            return false;
+        }
+
+        // Aadhaar cannot start with 0 or 1 (UIDAI rule)
+        if (aadhaar.charAt(0) == '0' || aadhaar.charAt(0) == '1') {
+            return false;
+        }
+
+        final int[][] d = {
+                {0,1,2,3,4,5,6,7,8,9},
+                {1,2,3,4,0,6,7,8,9,5},
+                {2,3,4,0,1,7,8,9,5,6},
+                {3,4,0,1,2,8,9,5,6,7},
+                {4,0,1,2,3,9,5,6,7,8},
+                {5,9,8,7,6,0,4,3,2,1},
+                {6,5,9,8,7,1,0,4,3,2},
+                {7,6,5,9,8,2,1,0,4,3},
+                {8,7,6,5,9,3,2,1,0,4},
+                {9,8,7,6,5,4,3,2,1,0}
+        };
+
+        final int[][] p = {
+                {0,1,2,3,4,5,6,7,8,9},
+                {1,5,7,6,2,8,3,0,9,4},
+                {5,8,0,3,7,9,6,1,4,2},
+                {8,9,1,6,0,4,3,5,2,7},
+                {9,4,5,3,1,2,6,8,7,0},
+                {4,2,8,6,5,7,3,9,0,1},
+                {2,7,9,3,8,0,6,4,1,5},
+                {7,0,4,6,9,1,3,2,5,8}
+        };
+
+        int c = 0;
+        int[] arr = new int[aadhaar.length()];
+
+        // Reverse digits
+        for (int i = 0; i < aadhaar.length(); i++) {
+            arr[i] = Character.getNumericValue(aadhaar.charAt(aadhaar.length() - 1 - i));
+        }
+
+        // Apply Verhoeff checksum
+        for (int i = 0; i < arr.length; i++) {
+            c = d[c][p[i % 8][arr[i]]];
+        }
+
+        return c == 0;
+    }
+}

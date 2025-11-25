@@ -40,6 +40,10 @@ public class RemainingTabsDTO {
 	// Tab 9: Agreement Info
 	private AgreementInfoDTO agreementInfo;
 	
+	// Audit fields - passed from frontend
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
+	
 	// NOTE: basicInfo is NOT included - it's already saved in Step 1
 }
 

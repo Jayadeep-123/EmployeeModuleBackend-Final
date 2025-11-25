@@ -7,13 +7,16 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.employee.dto.AddressResponseDTO;
+import com.employee.dto.EducationalDocumentStatusDTO;
 import com.employee.dto.EmpExperienceDetailsDTO;
 import com.employee.dto.EmpFamilyDetailsDTO;
 import com.employee.dto.EmployeeAgreementDetailsDto;
@@ -22,8 +25,8 @@ import com.employee.dto.EmployeeCampusInfoDTO;
 import com.employee.dto.EmployeeCurrentInfoDTO;
 import com.employee.dto.EmployeeRelationDTO;
 import com.employee.dto.FamilyMemberInOrgDTO;
-import com.employee.dto.SimilarInstituteEmployeeDTO;
 import com.employee.entity.EmployeeBasicInfoView;
+//import com.employee.service.EmpDocTypeService;
 import com.employee.service.HREmpDetlService;
 
 @RestController
@@ -31,6 +34,10 @@ import com.employee.service.HREmpDetlService;
 public class HREmpDetailsController {
 	
 	@Autowired HREmpDetlService hrEmpDetlService;
+	
+//	@Autowired
+//	private EmpDocTypeService empDocTypeService;
+
 	
 	
 	@GetMapping("/FamilyDetails/by-payroll/{payrollId}")
@@ -112,6 +119,42 @@ public class HREmpDetailsController {
     public ResponseEntity<?> getEmployeeQualifications(@PathVariable String payrollId) {
         return ResponseEntity.ok(hrEmpDetlService.getQualificationsByPayrollId(payrollId));
     }
+    @GetMapping("/educational-documents-status")
+    public ResponseEntity<EducationalDocumentStatusDTO> getEducationalDocumentsStatus(@RequestParam String payrollId) {
+        EducationalDocumentStatusDTO result = hrEmpDetlService.getEducationalDocumentsStatusByPayrollId(payrollId);
+        return new ResponseEntity<>(result, HttpStatus.OK);
+    }
+    @GetMapping("/uploaded-educational-documents")
+    public ResponseEntity<List<EducationalDocumentStatusDTO.DocumentStatusDTO>> getUploadedEducationalDocuments(@RequestParam String payrollId) {
+        List<EducationalDocumentStatusDTO.DocumentStatusDTO> result = hrEmpDetlService.getUploadedEducationalDocuments(payrollId);
+        return new ResponseEntity<>(result, HttpStatus.OK);
+    }
+    @GetMapping("/missing-educational-documents")
+    public ResponseEntity<List<EducationalDocumentStatusDTO.DocumentStatusDTO>> getMissingEducationalDocuments(@RequestParam String payrollId) {
+        List<EducationalDocumentStatusDTO.DocumentStatusDTO> result = hrEmpDetlService.getMissingEducationalDocuments(payrollId);
+        return new ResponseEntity<>(result, HttpStatus.OK);
+    }
+    @GetMapping("/uploaded-id-proof-documents")
+    public ResponseEntity<List<EducationalDocumentStatusDTO.DocumentStatusDTO>> getUploadedIdProofDocuments(@RequestParam String payrollId) {
+        List<EducationalDocumentStatusDTO.DocumentStatusDTO> result = hrEmpDetlService.getUploadedIdProofDocuments(payrollId);
+        return new ResponseEntity<>(result, HttpStatus.OK);
+    }
+    @GetMapping("/missing-id-proof-documents")
+    public ResponseEntity<List<EducationalDocumentStatusDTO.DocumentStatusDTO>> getMissingIdProofDocuments(@RequestParam String payrollId) {
+        List<EducationalDocumentStatusDTO.DocumentStatusDTO> result = hrEmpDetlService.getMissingIdProofDocuments(payrollId);
+        return new ResponseEntity<>(result, HttpStatus.OK);
+    }
+    @GetMapping("/uploaded-specific-documents")
+    public ResponseEntity<List<EducationalDocumentStatusDTO.DocumentStatusDTO>> getUploadedSpecificDocuments(@RequestParam String payrollId) {
+        List<EducationalDocumentStatusDTO.DocumentStatusDTO> result = hrEmpDetlService.getUploadedSpecificDocuments(payrollId);
+        return new ResponseEntity<>(result, HttpStatus.OK);
+    }
+    @GetMapping("/missing-specific-documents")
+    public ResponseEntity<List<EducationalDocumentStatusDTO.DocumentStatusDTO>> getMissingSpecificDocuments(@RequestParam String payrollId) {
+        List<EducationalDocumentStatusDTO.DocumentStatusDTO> result = hrEmpDetlService.getMissingSpecificDocuments(payrollId);
+        return new ResponseEntity<>(result, HttpStatus.OK);
+    }
+    
     
     
    

@@ -51,7 +51,7 @@ public class EmpExperienceDetails {
 	
 	private int is_active; // Default 1
 	
-	private Integer pre_chaitanya_id; // Nullable
+//	private Integer pre_chaitanya_id; 
 	
 	@ManyToOne
 	@JoinColumn(name = "emp_id", nullable = false)

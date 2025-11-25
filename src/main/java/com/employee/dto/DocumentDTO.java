@@ -17,6 +17,9 @@ import lombok.NoArgsConstructor;
 public class DocumentDTO {
 	
 	private List<DocumentDetailsDTO> documents; // Can have multiple documents
+	private Integer createdBy; // User ID who created the employee record
+	private Integer updatedBy; // User ID who updated the employee record
+	
 	
 	@Data
 	@NoArgsConstructor
